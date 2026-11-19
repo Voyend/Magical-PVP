@@ -1,0 +1,14 @@
+{
+	"appId": "com.shatteredsanctum.arena",
+	"appName": "Shattered Sanctum",
+	"webDir": "dist",
+	"server": {
+		"androidScheme": "http",
+		"cleartext": true
+	},
+	"android": {
+		"allowMixedContent": true,
+		"backgroundColor": "#0e0c14",
+		"webContentsDebuggingEnabled": false
+	}
+}

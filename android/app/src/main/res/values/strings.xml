@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Shattered Sanctum</string>
+    <string name="title_activity_main">Shattered Sanctum</string>
+    <string name="package_name">com.shatteredsanctum.arena</string>
+    <string name="custom_url_scheme">com.shatteredsanctum.arena</string>
+</resources>

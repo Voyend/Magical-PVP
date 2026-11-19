@@ -1,0 +1,573 @@
+import React, { useState } from 'react';
+import {
+  Pause,
+  Volume2,
+  VolumeX,
+  Smartphone,
+  Shield,
+  Wind,
+  RotateCcw,
+  Home,
+  Sparkles,
+  Wifi,
+  Copy,
+  Check,
+} from 'lucide-react';
+import { computeSpell, RUNE_META } from '../game/spells';
+import { HudSnapshot, SpellRecipe } from '../game/types';
+import { RuneIcon } from './RuneIcon';
+import { AndroidTouchOverlay } from './AndroidTouchOverlay';
+
+interface GameHudProps {
+  hud: HudSnapshot;
+  grimoire: [SpellRecipe, SpellRecipe, SpellRecipe];
+  muted: boolean;
+  touchEnabled: boolean;
+  onToggleMute: () => void;
+  onToggleTouch: () => void;
+  onPause: () => void;
+  onResume: () => void;
+  onRematch: () => void;
+  onReturnTitle: () => void;
+  onOpenForge: () => void;
+  onSelectSlot: (idx: number) => void;
+  onCycleWeave: (hand: 'left' | 'right') => void;
+  onTouchMove: (nx: number, ny: number) => void;
+  onTouchLook: (dx: number, dy: number) => void;
+  onCastStart: () => void;
+  onCastRelease: () => void;
+  onWard: () => void;
+  onBlink: () => void;
+  onJump: () => void;
+}
+
+export const GameHud: React.FC<GameHudProps> = ({
+  hud,
+  grimoire,
+  muted,
+  touchEnabled,
+  onToggleMute,
+  onToggleTouch,
+  onPause,
+  onResume,
+  onRematch,
+  onReturnTitle,
+  onOpenForge,
+  onSelectSlot,
+  onCycleWeave,
+  onTouchMove,
+  onTouchLook,
+  onCastStart,
+  onCastRelease,
+  onWard,
+  onBlink,
+  onJump,
+}) => {
+  const activeSpell = computeSpell(grimoire[hud.activeSlot]);
+  const [copiedInvite, setCopiedInvite] = useState(false);
+  const hpPct = Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100));
+  const manaPct = Math.max(0, Math.min(100, (hud.mana / hud.maxMana) * 100));
+
+  const handleCopyInvite = () => {
+    if (!hud.roomCode) return;
+    const url = `${window.location.origin}/?room=${hud.roomCode}`;
+    try {
+      void navigator.clipboard.writeText(url);
+      setCopiedInvite(true);
+      window.setTimeout(() => setCopiedInvite(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
+  const formatTimer = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${m}:${s < 10 ? '0' : ''}${s}`;
+  };
+
+  return (
+    <div className="pointer-events-none fixed inset-0 z-20 overflow-hidden select-none">
+      {/* Subtle Damage Flash Border (compositor opacity-only, zero blur) */}
+      {hud.damageFlash > 0.01 && (
+        <div
+          className="pointer-events-none fixed inset-0 border-[10px] border-rose-500/80"
+          style={{
+            opacity: hud.damageFlash * 0.65,
+            boxShadow: 'inset 0 0 85px rgba(225, 29, 72, 0.55)',
+          }}
+        />
+      )}
+
+      {/* Subtle Arcane Ward Active Border */}
+      {hud.wardActive && (
+        <div
+          className="pointer-events-none fixed inset-0 border-[4px] border-[#38bdf8]/60"
+          style={{
+            boxShadow: 'inset 0 0 55px rgba(56, 189, 248, 0.28)',
+          }}
+        />
+      )}
+
+      {/* TOP BAR: Perimeter Scoreboard & Minimal Controls */}
+      <div className="flex items-start justify-between p-3 sm:p-4">
+        {/* Top-Left: LAN Room Code / Arena Destruction Readout */}
+        <div className="flex flex-col gap-1.5">
+          {hud.mode === 'lan' && hud.roomCode && (
+            <div className="flex items-center gap-2 rounded border border-[#38bdf8]/45 bg-[#0f1a2a]/90 px-3 py-1 text-xs text-[#bae6fd]">
+              <Wifi size={13} className="text-[#38bdf8]" />
+              <span className="font-mono-num font-bold tracking-widest">
+                ROOM {hud.roomCode}
+              </span>
+              {hud.pingMs > 0 && (
+                <span className="font-mono-num text-[10px] text-[#7dd3fc]/80">
+                  {hud.pingMs}ms
+                </span>
+              )}
+            </div>
+          )}
+          <div className="rounded border border-[#d4a459]/30 bg-[#120e1c]/82 px-2.5 py-1 text-[11px] text-[#cfc1ae]">
+            <span className="text-[#a89886]">RUINS SHATTERED </span>
+            <span className="font-mono-num font-bold text-[#f0c77c]">
+              {hud.blocksDestroyed}/{hud.totalBlocks}
+            </span>
+          </div>
+        </div>
+
+        {/* Top-Center: Clean Match Round Scoreboard */}
+        <div className="flex items-center gap-3 rounded border border-[#d4a459]/40 bg-[#120e1c]/88 px-4 py-1.5 shadow-lg">
+          <div className="flex items-center gap-2">
+            <span className="font-display text-xs font-bold tracking-wider text-[#f7e7c8] uppercase">
+              YOU
+            </span>
+            <span className="font-mono-num text-lg font-bold text-[#f5c778]">
+              {hud.playerRounds}
+            </span>
+          </div>
+
+          <div className="flex flex-col items-center border-x border-[#d4a459]/25 px-3">
+            <span className="text-[9px] font-semibold tracking-[0.18em] text-[#b4a490] uppercase">
+              ROUND {hud.roundNumber}
+            </span>
+            <span className="font-mono-num text-xs font-bold text-white">
+              {hud.mode === 'solo' ? formatTimer(hud.roundTimer) : `BO${hud.roundsToWin * 2 - 1}`}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="font-mono-num text-lg font-bold text-[#fb7185]">
+              {hud.rivalRounds}
+            </span>
+            <span className="max-w-[110px] truncate font-display text-xs font-bold tracking-wider text-[#f3d1d8] uppercase">
+              {hud.rivalName}
+            </span>
+          </div>
+        </div>
+
+        {/* Top-Right: Minimal Static Action Icons */}
+        <div className="pointer-events-auto flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onToggleTouch}
+            title={touchEnabled ? 'Hide Android Touch Controls' : 'Show Android Touch Controls'}
+            className={`flex h-9 w-9 items-center justify-center rounded border transition-colors ${
+              touchEnabled
+                ? 'border-[#38bdf8] bg-[#10263a] text-[#bae6fd]'
+                : 'border-[#d4a459]/30 bg-[#120e1c]/82 text-[#cbbca8] hover:text-white'
+            }`}
+            aria-label="Toggle touch controls"
+          >
+            <Smartphone size={16} />
+          </button>
+          <button
+            type="button"
+            onClick={onToggleMute}
+            className="flex h-9 w-9 items-center justify-center rounded border border-[#d4a459]/30 bg-[#120e1c]/82 text-[#cbbca8] hover:text-white"
+            aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+          >
+            {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+          </button>
+          <button
+            type="button"
+            onClick={onPause}
+            className="flex h-9 w-9 items-center justify-center rounded border border-[#d4a459]/30 bg-[#120e1c]/82 text-[#cbbca8] hover:text-white"
+            aria-label="Pause duel"
+          >
+            <Pause size={16} />
+          </button>
+        </div>
+      </div>
+
+      {/* Waiting for LAN Opponent Banner */}
+      {hud.mode === 'lan' && !hud.rivalConnected && hud.phase === 'playing' && (
+        <div className="pointer-events-auto mx-auto mt-2 flex w-fit flex-wrap items-center justify-center gap-2.5 rounded border border-[#38bdf8]/45 bg-[#0f1a2a]/92 px-4 py-2 text-center text-xs text-[#bae6fd]">
+          <span>
+            Waiting for friend in Room{' '}
+            <strong className="font-mono-num tracking-widest text-white">{hud.roomCode}</strong>
+          </span>
+          <button
+            type="button"
+            onClick={handleCopyInvite}
+            className="flex items-center gap-1 rounded border border-[#38bdf8]/55 bg-[#16304c] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#1e4268]"
+          >
+            {copiedInvite ? <Check size={12} /> : <Copy size={12} />}
+            {copiedInvite ? 'Invite Copied!' : 'Copy Friend Invite Link'}
+          </button>
+        </div>
+      )}
+
+      {/* Subtle Combat Event Feed (top-right under buttons, max 3 compact lines) */}
+      {hud.feed.length > 0 && hud.phase === 'playing' && (
+        <div className="fixed top-16 right-4 flex flex-col items-end gap-1">
+          {hud.feed.slice(-3).map((item) => (
+            <div
+              key={item.id}
+              className="rounded border-r-2 bg-[#120e1c]/80 px-2.5 py-1 text-[11px] font-medium text-[#ede2d2]"
+              style={{ borderRightColor: item.accent }}
+            >
+              {item.text}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* CENTER ARCANE RETICLE + CHARGE RING + HITMARKER + PARRY BANNER */}
+      {hud.phase === 'playing' && (
+        <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
+          <svg width="64" height="64" viewBox="0 0 64 64" className="overflow-visible">
+            {/* Outer Charge Progress Ring */}
+            {hud.chargeRatio > 0.01 && (
+              <circle
+                cx="32"
+                cy="32"
+                r="22"
+                fill="none"
+                stroke={activeSpell.primaryColor}
+                strokeWidth="2.5"
+                strokeDasharray={138.2}
+                strokeDashoffset={138.2 * (1 - hud.chargeRatio)}
+                transform="rotate(-90 32 32)"
+              />
+            )}
+
+            {/* Diamond Arcane Reticle */}
+            <polygon
+              points="32,20 44,32 32,44 20,32"
+              fill="none"
+              stroke={hud.wardActive ? '#38bdf8' : activeSpell.primaryColor}
+              strokeOpacity="0.72"
+              strokeWidth="1.4"
+              transform={`scale(${1 - hud.chargeRatio * 0.22})`}
+              style={{ transformOrigin: '32px 32px' }}
+            />
+            <circle cx="32" cy="32" r="2.2" fill="#fff8ee" />
+
+            {/* Crisp Gold Hit-Confirm X */}
+            {hud.hitMarkerTimer > 0 && (
+              <g stroke="#facc15" strokeWidth="2.2" strokeLinecap="round">
+                <line x1="21" y1="21" x2="27" y2="27" />
+                <line x1="43" y1="21" x2="37" y2="27" />
+                <line x1="21" y1="43" x2="27" y2="37" />
+                <line x1="43" y1="43" x2="37" y2="37" />
+              </g>
+            )}
+          </svg>
+
+          {hud.parryBannerTimer > 0 && (
+            <div className="mt-2 -translate-x-1/2 left-1/2 relative w-max rounded border border-[#facc15] bg-[#2a2008]/92 px-3 py-1 font-display text-xs font-bold tracking-[0.2em] text-[#fef08a] uppercase">
+              PERFECT PARRY · DEFLECTED
+            </div>
+          )}
+
+          {!hud.pointerLocked && !touchEnabled && (
+            <div className="mt-8 -translate-x-1/2 left-1/2 relative w-max rounded border border-[#d4a459]/30 bg-[#120e1c]/82 px-2.5 py-1 text-[10px] tracking-[0.14em] text-[#d6c2a6] uppercase">
+              Click arena to lock aim · Drag also supported
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* BOTTOM PERIMETER HUD: Health/Mana (Left) + Handcrafted Grimoire Dock (Center) */}
+      {hud.phase === 'playing' && (
+        <div className="fixed right-0 bottom-0 left-0 flex flex-wrap items-end justify-between gap-3 p-3 sm:p-4">
+          {/* Bottom-Left: Health, Mana & Defensive Skills */}
+          <div className="flex flex-col gap-2 rounded border border-[#d4a459]/35 bg-[#120e1c]/88 p-3 shadow-lg">
+            {/* Health Bar */}
+            <div className="w-44 sm:w-52">
+              <div className="mb-0.5 flex items-center justify-between text-[10px] font-semibold tracking-wider uppercase">
+                <span className="text-[#f3c6cc]">Vitality</span>
+                <span className="font-mono-num text-white">
+                  {hud.hp}/{hud.maxHp}
+                </span>
+              </div>
+              <div className="h-2.5 overflow-hidden rounded-sm bg-[#291724]">
+                <div
+                  className="h-full bg-[#e11d48] transition-[width] duration-100"
+                  style={{ width: `${hpPct}%` }}
+                />
+              </div>
+            </div>
+
+            {/* Mana Bar */}
+            <div className="w-44 sm:w-52">
+              <div className="mb-0.5 flex items-center justify-between text-[10px] font-semibold tracking-wider uppercase">
+                <span className="text-[#bae6fd]">Arcane Mana</span>
+                <span className="font-mono-num text-[#7dd3fc]">
+                  {hud.mana}/{hud.maxMana}
+                </span>
+              </div>
+              <div className="h-2 overflow-hidden rounded-sm bg-[#102336]">
+                <div
+                  className="h-full bg-[#38bdf8] transition-[width] duration-75"
+                  style={{ width: `${manaPct}%` }}
+                />
+              </div>
+            </div>
+
+            {/* Skill Cooldowns (Parry Ward & Blink Dash) */}
+            <div className="flex items-center gap-2 pt-0.5">
+              <div
+                className={`flex items-center gap-1.5 rounded border px-2 py-1 text-[10px] font-bold uppercase ${
+                  hud.wardActive
+                    ? 'border-[#facc15] bg-[#36290a] text-[#fef08a]'
+                    : hud.wardCooldown > 0
+                    ? 'border-white/10 bg-[#1a1526] text-[#7f7367]'
+                    : 'border-[#38bdf8]/50 bg-[#0f2236] text-[#bae6fd]'
+                }`}
+              >
+                <Shield size={12} />
+                <span>RMB Parry</span>
+                {hud.wardCooldown > 0 && (
+                  <span className="font-mono-num">{hud.wardCooldown.toFixed(1)}s</span>
+                )}
+              </div>
+
+              <div
+                className={`flex items-center gap-1.5 rounded border px-2 py-1 text-[10px] font-bold uppercase ${
+                  hud.blinkCooldown > 0
+                    ? 'border-white/10 bg-[#1a1526] text-[#7f7367]'
+                    : 'border-[#c084fc]/50 bg-[#231538] text-[#e9d5ff]'
+                }`}
+              >
+                <Wind size={12} />
+                <span>Shift Blink</span>
+                {hud.blinkCooldown > 0 && (
+                  <span className="font-mono-num">{hud.blinkCooldown.toFixed(1)}s</span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Bottom-Center / Right: 3 Handcrafted Spell Slots + Live Q/E Rune Weaver */}
+          <div className="pointer-events-auto mx-auto flex items-end gap-2 sm:mx-0">
+            {/* Live Q/E Rune Weaver quick buttons */}
+            <div className="hidden flex-col gap-1 rounded border border-[#d4a459]/30 bg-[#120e1c]/88 p-2 md:flex">
+              <div className="text-[9px] font-semibold tracking-[0.14em] text-[#b4a490] uppercase">
+                Live Weave
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onCycleWeave('left')}
+                  className="flex items-center gap-1 rounded border border-white/15 bg-[#1d162e] px-2 py-1 text-[10px] font-bold text-[#f3e3c6] hover:border-[#e4b464]"
+                >
+                  <span className="font-mono-num text-[#e4b464]">Q</span>
+                  <RuneIcon rune={hud.weaveRunes[0]} size={14} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onCycleWeave('right')}
+                  className="flex items-center gap-1 rounded border border-white/15 bg-[#1d162e] px-2 py-1 text-[10px] font-bold text-[#f3e3c6] hover:border-[#e4b464]"
+                >
+                  <span className="font-mono-num text-[#e4b464]">E</span>
+                  <RuneIcon rune={hud.weaveRunes[1]} size={14} />
+                </button>
+              </div>
+            </div>
+
+            {/* 3 Handcrafted Quick-Cast Spell Cards */}
+            {grimoire.map((rec, idx) => {
+              const sp = computeSpell(rec);
+              const selected = idx === hud.activeSlot;
+              const cd = hud.slotCooldowns[idx];
+              return (
+                <button
+                  key={rec.id}
+                  type="button"
+                  onClick={() => onSelectSlot(idx)}
+                  className={`relative flex min-w-[96px] flex-col gap-1 overflow-hidden rounded border px-2.5 py-2 text-left transition-colors sm:min-w-[126px] ${
+                    selected
+                      ? 'border-[#f0c77c] bg-[#221938]/95 shadow-[0_0_16px_rgba(228,180,100,0.28)]'
+                      : 'border-[#d4a459]/25 bg-[#120e1c]/85 hover:border-[#d4a459]/55'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono-num text-[10px] font-bold text-[#e4b464]">
+                      [{idx + 1}]
+                    </span>
+                    <div className="flex items-center gap-0.5">
+                      <RuneIcon rune={rec.runeA} size={14} />
+                      <RuneIcon rune={rec.runeB} size={14} />
+                    </div>
+                  </div>
+                  <div className="truncate font-display text-[11px] font-bold text-white">
+                    {sp.name}
+                  </div>
+                  <div className="flex items-center justify-between text-[9px] text-[#afa08e]">
+                    <span>{RUNE_META[rec.runeA].label}</span>
+                    <span className="font-mono-num text-[#7dd3fc]">{sp.manaCost} MP</span>
+                  </div>
+                  {cd > 0 && (
+                    <div className="absolute inset-0 flex items-center justify-center bg-[#0d0a14]/75 font-mono-num text-xs font-bold text-[#f5c778]">
+                      {cd.toFixed(1)}s
+                    </div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* ANDROID / TOUCH CONTROLS LAYER */}
+      {touchEnabled && hud.phase === 'playing' && (
+        <AndroidTouchOverlay
+          hud={hud}
+          onMove={onTouchMove}
+          onLook={onTouchLook}
+          onCastStart={onCastStart}
+          onCastRelease={onCastRelease}
+          onWard={onWard}
+          onBlink={onBlink}
+          onJump={onJump}
+        />
+      )}
+
+      {/* PAUSE MODAL */}
+      {hud.phase === 'paused' && (
+        <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-[#090710]/82 p-4">
+          <div className="w-full max-w-sm rounded-lg border border-[#d4a459]/45 bg-[#141020] p-6 text-center shadow-2xl">
+            <h2 className="font-display text-2xl font-bold tracking-[0.18em] text-[#f7e7c8] uppercase">
+              Sanctum Paused
+            </h2>
+            <p className="mt-1 text-xs text-[#b4a490]">
+              Reforge your handcrafted spells or resume the duel.
+            </p>
+            <div className="mt-6 flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={onResume}
+                className="rounded border border-[#f5c778] bg-[#b8471c] py-3 font-display text-xs font-bold tracking-[0.16em] text-white uppercase hover:bg-[#cf5323]"
+              >
+                Resume Duel
+              </button>
+              <button
+                type="button"
+                onClick={onOpenForge}
+                className="flex items-center justify-center gap-2 rounded border border-[#d4a459]/45 bg-[#1f1733] py-2.5 font-display text-xs font-bold tracking-[0.14em] text-[#f3e3c6] uppercase hover:border-[#f0c77c]"
+              >
+                <Sparkles size={15} className="text-[#eab308]" />
+                Grimoire Forge
+              </button>
+              <button
+                type="button"
+                onClick={onReturnTitle}
+                className="flex items-center justify-center gap-2 rounded border border-white/15 bg-[#181326] py-2.5 text-xs font-semibold tracking-wider text-[#cfc1ae] uppercase hover:text-white"
+              >
+                <Home size={14} />
+                Return to Title
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ROUND OVER BANNER */}
+      {hud.phase === 'round_over' && (
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#090710]/45">
+          <div className="rounded-lg border border-[#e4b464] bg-[#141020]/95 px-10 py-6 text-center shadow-2xl">
+            <div className="text-xs font-semibold tracking-[0.22em] text-[#b4a490] uppercase">
+              Round {hud.roundNumber} Complete
+            </div>
+            <div
+              className={`mt-1 font-display text-3xl font-bold tracking-[0.16em] uppercase ${
+                hud.roundWinner === 'player' ? 'text-[#f5c778]' : 'text-[#fb7185]'
+              }`}
+            >
+              {hud.roundWinner === 'player'
+                ? 'Sanctum Claimed'
+                : hud.roundWinner === 'rival'
+                ? 'Banished'
+                : 'Stalemate'}
+            </div>
+            <div className="font-mono-num mt-2 text-sm text-[#dfd2c0]">
+              YOU {hud.playerRounds} — {hud.rivalRounds} {hud.rivalName}
+            </div>
+            <div className="mt-2 text-[11px] text-[#a59684]">
+              Restoring shattered stone pillars for next round...
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MATCH OVER MODAL */}
+      {hud.phase === 'match_over' && (
+        <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-[#090710]/82 p-4">
+          <div className="w-full max-w-md rounded-lg border border-[#e4b464]/65 bg-[#141020] p-7 text-center shadow-2xl">
+            <div className="text-xs font-semibold tracking-[0.24em] text-[#b4a490] uppercase">
+              {hud.mode === 'lan' ? 'LAN PvP Match Complete' : 'Duel Complete'}
+            </div>
+            <h2
+              className={`mt-2 font-display text-3xl font-extrabold tracking-[0.16em] uppercase ${
+                hud.matchWinner === 'player' ? 'text-[#f7cf86]' : 'text-[#fb7185]'
+              }`}
+            >
+              {hud.matchWinner === 'player' ? 'Archmage Victorious' : 'Defeated'}
+            </h2>
+            <div className="font-mono-num mt-3 text-lg font-bold text-white">
+              {hud.playerRounds} — {hud.rivalRounds}
+            </div>
+
+            <div className="mt-5 grid grid-cols-2 gap-2.5 text-left">
+              <div className="rounded border border-white/10 bg-[#1c162b] px-3 py-2.5">
+                <div className="text-[10px] tracking-wider text-[#b4a490] uppercase">
+                  Perfect Parries
+                </div>
+                <div className="font-mono-num mt-0.5 text-lg font-bold text-[#facc15]">
+                  {hud.parryCount}
+                </div>
+              </div>
+              <div className="rounded border border-white/10 bg-[#1c162b] px-3 py-2.5">
+                <div className="text-[10px] tracking-wider text-[#b4a490] uppercase">
+                  Stone Shattered
+                </div>
+                <div className="font-mono-num mt-0.5 text-lg font-bold text-[#ff8652]">
+                  {hud.blocksDestroyed}
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
+              <button
+                type="button"
+                onClick={onRematch}
+                className="flex flex-1 items-center justify-center gap-2 rounded border border-[#f5c778] bg-[#b8471c] py-3 font-display text-xs font-bold tracking-[0.16em] text-white uppercase hover:bg-[#cf5323]"
+              >
+                <RotateCcw size={15} />
+                Rematch
+              </button>
+              <button
+                type="button"
+                onClick={onReturnTitle}
+                className="flex flex-1 items-center justify-center gap-2 rounded border border-[#d4a459]/40 bg-[#1e1730] py-3 font-display text-xs font-bold tracking-[0.14em] text-[#f3e3c6] uppercase hover:border-[#f0c77c]"
+              >
+                <Home size={15} />
+                Title Screen
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

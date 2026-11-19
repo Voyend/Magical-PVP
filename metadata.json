@@ -1,0 +1,6 @@
+{
+  "name": "Shattered Sanctum",
+  "description": "A 3D first-person magic PvP arena featuring handcrafted spellweaving, destructible stone architecture, parry-based combat, Android touch controls, and LAN WebSocket multiplayer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
