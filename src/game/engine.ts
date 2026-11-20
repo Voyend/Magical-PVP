@@ -169,6 +169,11 @@ export class SanctumEngine {
   private playerVel = new THREE.Vector3();
   private playerYaw = 0;
   private playerPitch = 0;
+  private targetYaw = 0;
+  private targetPitch = 0;
+  private lookSensitivity = 1.05;
+  private lookSmoothing = 0.35;
+  private invertY = false;
   private playerHeight = 1.72;
   private playerRadius = 0.55;
   private onGround = true;
@@ -289,8 +294,12 @@ export class SanctumEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
+    const isTouchDevice =
+      typeof window !== 'undefined' &&
+      ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+    const maxDpr = isTouchDevice ? 1.5 : 2;
     this.renderer.setPixelRatio(
-      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2)
+      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, maxDpr)
     );
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -643,6 +652,16 @@ export class SanctumEngine {
     this.emitHud();
   }
 
+  public setCameraSettings(opts: {
+    sensitivity: number;
+    smoothing: number;
+    invertY: boolean;
+  }): void {
+    this.lookSensitivity = THREE.MathUtils.clamp(opts.sensitivity, 0.4, 2.4);
+    this.lookSmoothing = THREE.MathUtils.clamp(opts.smoothing, 0, 1);
+    this.invertY = Boolean(opts.invertY);
+  }
+
   // Android / Touch Input Bridges
   public setTouchMove(nx: number, ny: number): void {
     this.touchMoveX = THREE.MathUtils.clamp(nx, -1, 1);
@@ -651,13 +670,27 @@ export class SanctumEngine {
 
   public addTouchLook(dx: number, dy: number): void {
     if (this.phase !== 'playing') return;
-    const sens = 0.0046;
-    this.playerYaw -= dx * sens;
-    this.playerPitch = THREE.MathUtils.clamp(
-      this.playerPitch - dy * sens,
+    // Clamp extreme single-event spikes from palm/multi-touch glitches
+    const cdx = THREE.MathUtils.clamp(dx, -110, 110);
+    const cdy = THREE.MathUtils.clamp(dy, -110, 110);
+    // Subtle precision/flick acceleration curve: fine aim on slow moves, crisp 180 turns on quick swipes
+    const mag = Math.hypot(cdx, cdy);
+    const accel = 1 + Math.min(0.65, mag * 0.018);
+    const sens = 0.0044 * this.lookSensitivity * accel;
+    const ySign = this.invertY ? -1 : 1;
+
+    this.targetYaw -= cdx * sens;
+    this.targetPitch = THREE.MathUtils.clamp(
+      this.targetPitch - cdy * sens * ySign,
       -Math.PI * 0.44,
       Math.PI * 0.44
     );
+
+    // If user disables smoothing completely (0), apply immediately for zero latency
+    if (this.lookSmoothing <= 0.02) {
+      this.playerYaw = this.targetYaw;
+      this.playerPitch = this.targetPitch;
+    }
   }
 
   public triggerCastStart(): void {
@@ -798,7 +831,9 @@ export class SanctumEngine {
       this.playerPos.set(sp.x, groundHeightAt(sp.x, sp.z), sp.z);
       this.playerVel.set(0, 0, 0);
       this.playerYaw = sp.yaw;
+      this.targetYaw = sp.yaw;
       this.playerPitch = 0;
+      this.targetPitch = 0;
       this.playerHp = this.playerMaxHp;
       this.playerMana = this.playerMaxMana;
 
@@ -958,7 +993,9 @@ export class SanctumEngine {
           this.playerPos.set(Number(p.x), Number(p.y), Number(p.z));
           this.playerVel.set(0, 0, 0);
           this.playerYaw = Number(p.yaw);
+          this.targetYaw = Number(p.yaw);
           this.playerPitch = 0;
+          this.targetPitch = 0;
           this.playerHp = Number(p.hp);
           this.playerMana = this.playerMaxMana;
           this.playerRounds = Number(p.roundsWon ?? 0);
@@ -1001,7 +1038,9 @@ export class SanctumEngine {
     this.playerPos.set(pSpawn.x, groundHeightAt(pSpawn.x, pSpawn.z), pSpawn.z);
     this.playerVel.set(0, 0, 0);
     this.playerYaw = pSpawn.yaw;
+    this.targetYaw = pSpawn.yaw;
     this.playerPitch = 0;
+    this.targetPitch = 0;
     this.playerHp = this.playerMaxHp;
     this.playerMana = this.playerMaxMana;
     this.playerSlowTimer = 0;
@@ -1847,6 +1886,17 @@ export class SanctumEngine {
       this.onGround = false;
     }
 
+    // Smooth frame-rate-independent camera damping toward targetYaw/targetPitch
+    if (this.lookSmoothing > 0.02) {
+      // Smoothing 0.05..1.0 maps to lambda 52..14 (high = snappy silk, low = heavier cine glide)
+      const lambda = THREE.MathUtils.lerp(52, 14, this.lookSmoothing);
+      this.playerYaw = THREE.MathUtils.damp(this.playerYaw, this.targetYaw, lambda, dt);
+      this.playerPitch = THREE.MathUtils.damp(this.playerPitch, this.targetPitch, lambda, dt);
+    } else {
+      this.playerYaw = this.targetYaw;
+      this.playerPitch = this.targetPitch;
+    }
+
     // Position Camera with Subtle Headbob & Trauma Camera Shake
     const horizSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
     const bob = this.onGround ? Math.sin(this.elapsed * 10.5) * Math.min(1, horizSpeed / 8) * 0.055 : 0;
@@ -2346,26 +2396,35 @@ export class SanctumEngine {
 
   private onMouseMove = (e: MouseEvent): void => {
     if (this.phase !== 'playing') return;
+    const ySign = this.invertY ? -1 : 1;
     if (this.pointerLocked) {
-      const sens = 0.0022;
-      this.playerYaw -= e.movementX * sens;
-      this.playerPitch = THREE.MathUtils.clamp(
-        this.playerPitch - e.movementY * sens,
+      const sens = 0.0022 * this.lookSensitivity;
+      this.targetYaw -= e.movementX * sens;
+      this.targetPitch = THREE.MathUtils.clamp(
+        this.targetPitch - e.movementY * sens * ySign,
         -Math.PI * 0.44,
         Math.PI * 0.44
       );
+      if (this.lookSmoothing <= 0.02) {
+        this.playerYaw = this.targetYaw;
+        this.playerPitch = this.targetPitch;
+      }
     } else if (this.mouseDragLook) {
       const dx = e.clientX - this.lastPointerX;
       const dy = e.clientY - this.lastPointerY;
       this.lastPointerX = e.clientX;
       this.lastPointerY = e.clientY;
-      const sens = 0.004;
-      this.playerYaw -= dx * sens;
-      this.playerPitch = THREE.MathUtils.clamp(
-        this.playerPitch - dy * sens,
+      const sens = 0.004 * this.lookSensitivity;
+      this.targetYaw -= dx * sens;
+      this.targetPitch = THREE.MathUtils.clamp(
+        this.targetPitch - dy * sens * ySign,
         -Math.PI * 0.44,
         Math.PI * 0.44
       );
+      if (this.lookSmoothing <= 0.02) {
+        this.playerYaw = this.targetYaw;
+        this.playerPitch = this.targetPitch;
+      }
     }
   };
 

@@ -1,11 +1,13 @@
 import React, { useEffect } from 'react';
-import { Flame, Wifi, Sparkles, Volume2, VolumeX } from 'lucide-react';
+import { Flame, Wifi, Sparkles, Volume2, VolumeX, Sliders } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface TitleScreenProps {
   onStartSolo: () => void;
   onOpenLan: () => void;
   onOpenForge: () => void;
+  onOpenControls: () => void;
+  touchEnabled: boolean;
   muted: boolean;
   onToggleMute: () => void;
   modalOpen: boolean;
@@ -15,6 +17,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onStartSolo,
   onOpenLan,
   onOpenForge,
+  onOpenControls,
+  touchEnabled,
   muted,
   onToggleMute,
   modalOpen,
@@ -42,17 +46,28 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         }}
       />
 
-      {/* Top Bar: Install App button & Audio control */}
+      {/* Top Bar: Install App button, Controls Layout & Audio control */}
       <div className="flex items-start justify-between gap-2">
         <PWAInstallButton compact />
-        <button
-          type="button"
-          onClick={onToggleMute}
-          aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-          className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded border border-[#d4a459]/35 bg-[#120e1c]/85 text-[#e8d5b7] transition-colors hover:border-[#f0c77c] hover:text-white"
-        >
-          {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
-        </button>
+        <div className="pointer-events-auto flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenControls}
+            aria-label="Customize controls and camera"
+            className="flex h-10 items-center gap-1.5 rounded border border-[#d4a459]/35 bg-[#120e1c]/85 px-3 text-xs font-semibold tracking-wider text-[#e8d5b7] uppercase transition-colors hover:border-[#f0c77c] hover:text-white"
+          >
+            <Sliders size={15} className="text-[#e4b464]" />
+            <span>Controls</span>
+          </button>
+          <button
+            type="button"
+            onClick={onToggleMute}
+            aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+            className="flex h-10 w-10 items-center justify-center rounded border border-[#d4a459]/35 bg-[#120e1c]/85 text-[#e8d5b7] transition-colors hover:border-[#f0c77c] hover:text-white"
+          >
+            {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+          </button>
+        </div>
       </div>
 
       {/* Center-Left / Center Lockup over calm negative space */}
@@ -152,7 +167,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       {/* Bottom single flat control-hint line */}
       <div className="flex justify-center">
         <div className="rounded border border-[#d4a459]/25 bg-[#100c18]/82 px-4 py-2 text-center text-[11px] tracking-[0.14em] text-[#c8b9a6] uppercase sm:text-xs">
-          WASD Move · LMB Cast (Hold Charge) · RMB / F Parry · Shift Blink · 1–3 Spells · Q/E Weave · Esc Pause
+          {touchEnabled
+            ? 'Drag anywhere to aim · Hold Cast to charge & aim · Tap Controls above to customize layout'
+            : 'WASD Move · LMB Cast (Hold Charge) · RMB / F Parry · Shift Blink · 1–3 Spells · Q/E Weave · Esc Pause'}
         </div>
       </div>
     </div>

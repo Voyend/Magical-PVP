@@ -5,13 +5,22 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { sanctumAudio } from './game/audio';
+import {
+  clonePlacements,
+  ControlSlotId,
+  ControlsSettings,
+  loadControlsSettings,
+  saveControlsSettings,
+} from './game/controlsLayout';
 import { SanctumEngine } from './game/engine';
 import { isNativeAndroidApp } from './game/serverConfig';
 import { DEFAULT_GRIMOIRE } from './game/spells';
 import { HudSnapshot, SpellRecipe } from './game/types';
+import { AndroidTouchOverlay } from './components/AndroidTouchOverlay';
 import { GameHud } from './components/GameHud';
 import { GrimoireForge } from './components/GrimoireForge';
 import { LanLobbyModal } from './components/LanLobbyModal';
+import { LayoutEditorOverlay } from './components/LayoutEditorOverlay';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { TitleScreen } from './components/TitleScreen';
 
@@ -65,6 +74,16 @@ export default function App() {
     { ...DEFAULT_GRIMOIRE[1] },
     { ...DEFAULT_GRIMOIRE[2] },
   ]);
+  const [controlsSettings, setControlsSettings] = useState<ControlsSettings>(() =>
+    loadControlsSettings()
+  );
+  const [layoutEditorOpen, setLayoutEditorOpen] = useState(false);
+  const [draftSettings, setDraftSettings] = useState<ControlsSettings>(() =>
+    loadControlsSettings()
+  );
+  const [selectedControl, setSelectedControl] = useState<ControlSlotId>('cast');
+  const resumeAfterLayoutRef = useRef(false);
+
   const [forgeOpen, setForgeOpen] = useState(false);
   const [initialRoomCode] = useState(() => {
     if (typeof window === 'undefined') return '';
@@ -82,6 +101,9 @@ export default function App() {
     if (typeof window === 'undefined') return false;
     return isNativeAndroidApp() || 'ontouchstart' in window || navigator.maxTouchPoints > 0;
   });
+
+  const controlsSettingsRef = useRef(controlsSettings);
+  controlsSettingsRef.current = controlsSettings;
 
   useEffect(() => {
     const mountEl = canvasMountRef.current;
@@ -103,6 +125,12 @@ export default function App() {
         }
       },
     });
+    const initialCfg = controlsSettingsRef.current;
+    engine.setCameraSettings({
+      sensitivity: initialCfg.lookSensitivity,
+      smoothing: initialCfg.lookSmoothing,
+      invertY: initialCfg.invertY,
+    });
     engineRef.current = engine;
 
     return () => {
@@ -110,6 +138,16 @@ export default function App() {
       engineRef.current = null;
     };
   }, []);
+
+  // Push live camera sensitivity, smoothing & invertY changes to the 3D engine
+  useEffect(() => {
+    const active = layoutEditorOpen ? draftSettings : controlsSettings;
+    engineRef.current?.setCameraSettings({
+      sensitivity: active.lookSensitivity,
+      smoothing: active.lookSmoothing,
+      invertY: active.invertY,
+    });
+  }, [controlsSettings, draftSettings, layoutEditorOpen]);
 
   const handleToggleMute = useCallback(() => {
     setMuted((prev) => {
@@ -119,9 +157,61 @@ export default function App() {
     });
   }, []);
 
+  const handleOpenLayoutEditor = useCallback(() => {
+    setDraftSettings({
+      ...controlsSettingsRef.current,
+      placements: clonePlacements(controlsSettingsRef.current.placements),
+    });
+    setSelectedControl('cast');
+    if (hud.phase === 'playing') {
+      resumeAfterLayoutRef.current = true;
+      engineRef.current?.setPaused(true);
+    } else {
+      resumeAfterLayoutRef.current = false;
+    }
+    setLayoutEditorOpen(true);
+  }, [hud.phase]);
+
+  const handleMoveControl = useCallback((id: ControlSlotId, xPct: number, yPct: number) => {
+    setDraftSettings((prev) => ({
+      ...prev,
+      placements: {
+        ...prev.placements,
+        [id]: {
+          ...prev.placements[id],
+          x: xPct,
+          y: yPct,
+        },
+      },
+    }));
+  }, []);
+
+  const handleSaveLayoutEditor = useCallback(() => {
+    const saved: ControlsSettings = {
+      ...draftSettings,
+      placements: clonePlacements(draftSettings.placements),
+    };
+    setControlsSettings(saved);
+    saveControlsSettings(saved);
+    setLayoutEditorOpen(false);
+    if (resumeAfterLayoutRef.current) {
+      resumeAfterLayoutRef.current = false;
+      engineRef.current?.setPaused(false);
+    }
+  }, [draftSettings]);
+
+  const handleCancelLayoutEditor = useCallback(() => {
+    setLayoutEditorOpen(false);
+    if (resumeAfterLayoutRef.current) {
+      resumeAfterLayoutRef.current = false;
+      engineRef.current?.setPaused(false);
+    }
+  }, []);
+
   const handleStartSolo = useCallback(() => {
     setForgeOpen(false);
     setLanOpen(false);
+    setLayoutEditorOpen(false);
     engineRef.current?.startSoloMatch();
   }, []);
 
@@ -160,7 +250,7 @@ export default function App() {
       <div ref={canvasMountRef} className="fixed inset-0 z-0 h-full w-full" />
 
       {/* Title Screen over live orbiting 3D Sky-Sanctum */}
-      {hud.phase === 'title' && (
+      {hud.phase === 'title' && !layoutEditorOpen && (
         <TitleScreen
           onStartSolo={handleStartSolo}
           onOpenLan={() => {
@@ -168,9 +258,11 @@ export default function App() {
             setLanOpen(true);
           }}
           onOpenForge={() => setForgeOpen(true)}
+          onOpenControls={handleOpenLayoutEditor}
+          touchEnabled={touchEnabled}
           muted={muted}
           onToggleMute={handleToggleMute}
-          modalOpen={forgeOpen || lanOpen}
+          modalOpen={forgeOpen || lanOpen || layoutEditorOpen}
         />
       )}
 
@@ -179,10 +271,13 @@ export default function App() {
         <GameHud
           hud={hud}
           grimoire={grimoire}
+          controlsSettings={layoutEditorOpen ? draftSettings : controlsSettings}
+          layoutEditorOpen={layoutEditorOpen}
           muted={muted}
           touchEnabled={touchEnabled}
           onToggleMute={handleToggleMute}
           onToggleTouch={() => setTouchEnabled((v) => !v)}
+          onOpenLayoutEditor={handleOpenLayoutEditor}
           onPause={() => engineRef.current?.setPaused(true)}
           onResume={() => engineRef.current?.setPaused(false)}
           onRematch={() => engineRef.current?.requestRematch()}
@@ -198,6 +293,37 @@ export default function App() {
           onBlink={() => engineRef.current?.triggerBlink()}
           onJump={() => engineRef.current?.triggerJump()}
         />
+      )}
+
+      {/* Live Interactive Touch Layout & Camera Editor (works from Title Screen or Mid-Duel) */}
+      {layoutEditorOpen && (
+        <>
+          <AndroidTouchOverlay
+            hud={hud}
+            grimoire={grimoire}
+            settings={draftSettings}
+            editMode
+            selectedControl={selectedControl}
+            onSelectControl={setSelectedControl}
+            onMoveControl={handleMoveControl}
+            onMove={() => {}}
+            onLook={() => {}}
+            onCastStart={() => {}}
+            onCastRelease={() => {}}
+            onWard={() => {}}
+            onBlink={() => {}}
+            onJump={() => {}}
+            onSelectSlot={() => {}}
+            onCycleWeave={() => {}}
+          />
+          <LayoutEditorOverlay
+            settings={draftSettings}
+            selectedControl={selectedControl}
+            onChangeSettings={setDraftSettings}
+            onSaveAndClose={handleSaveLayoutEditor}
+            onCancel={handleCancelLayoutEditor}
+          />
+        </>
       )}
 
       {/* Handcrafted Spell Forge Modal */}
