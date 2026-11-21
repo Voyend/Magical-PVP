@@ -1,4 +1,4 @@
-import { RuneType } from './types';
+import { ArenaEventKind, RuneType } from './types';
 
 class SanctumAudio {
   private ctx: AudioContext | null = null;
@@ -8,7 +8,9 @@ class SanctumAudio {
   public unlock(): void {
     if (this.muted) return;
     if (!this.ctx) {
-      const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AC =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AC) return;
       this.ctx = new AC();
       this.noiseBuffer = this.buildNoiseBuffer(this.ctx);
@@ -45,7 +47,6 @@ class SanctumAudio {
     master.connect(ctx.destination);
 
     if (rune === 'ignis') {
-      // Blazing whoosh + sub punch
       const noise = ctx.createBufferSource();
       noise.buffer = this.noiseBuffer;
       const filter = ctx.createBiquadFilter();
@@ -65,7 +66,6 @@ class SanctumAudio {
       osc.start(now);
       osc.stop(now + 0.26);
     } else if (rune === 'glacies') {
-      // Crystalline high chime + airy shimmer
       const osc1 = ctx.createOscillator();
       osc1.type = 'triangle';
       osc1.frequency.setValueAtTime(1180 + charge * 300, now);
@@ -82,7 +82,6 @@ class SanctumAudio {
       osc2.start(now);
       osc2.stop(now + 0.18);
     } else if (rune === 'fulgur') {
-      // Electric snap + resonant crackle
       const osc = ctx.createOscillator();
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(680, now);
@@ -102,8 +101,27 @@ class SanctumAudio {
       noise.connect(hp).connect(master);
       noise.start(now);
       noise.stop(now + 0.15);
+    } else if (rune === 'umbra') {
+      // Deep resonant void sweep + ghostly harmonic
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(420 + charge * 120, now);
+      osc.frequency.exponentialRampToValueAtTime(76, now + 0.36);
+      osc.connect(master);
+      osc.start(now);
+      osc.stop(now + 0.38);
+
+      const osc2 = ctx.createOscillator();
+      osc2.type = 'triangle';
+      osc2.frequency.setValueAtTime(210, now);
+      osc2.frequency.exponentialRampToValueAtTime(340, now + 0.26);
+      const g2 = ctx.createGain();
+      g2.gain.setValueAtTime(0.14, now);
+      g2.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+      osc2.connect(g2).connect(ctx.destination);
+      osc2.start(now);
+      osc2.stop(now + 0.32);
     } else {
-      // Terra seismic heave
       const osc = ctx.createOscillator();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(125, now);
@@ -135,7 +153,6 @@ class SanctumAudio {
     gain.gain.exponentialRampToValueAtTime(0.001, now + (shatter ? 0.55 : 0.25));
     gain.connect(ctx.destination);
 
-    // Sub thump
     const osc = ctx.createOscillator();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(shatter ? 110 : 150, now);
@@ -144,7 +161,6 @@ class SanctumAudio {
     osc.start(now);
     osc.stop(now + 0.42);
 
-    // Stone crackle / crumble burst
     const noise = ctx.createBufferSource();
     noise.buffer = this.noiseBuffer;
     const filter = ctx.createBiquadFilter();
@@ -184,7 +200,6 @@ class SanctumAudio {
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // Resonant metallic bell chord + upward deflection zip
     const freqs = [523.25, 783.99, 1046.5, 1567.98];
     freqs.forEach((f, idx) => {
       const osc = ctx.createOscillator();
@@ -221,6 +236,59 @@ class SanctumAudio {
     osc.connect(g);
     osc.start(now);
     osc.stop(now + 0.2);
+  }
+
+  public playPickup(): void {
+    if (this.muted) return;
+    this.unlock();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const notes = [523.25, 659.25, 1046.5];
+    notes.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, now + idx * 0.065);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.16, now + idx * 0.065);
+      g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.065 + 0.28);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(now + idx * 0.065);
+      osc.stop(now + idx * 0.065 + 0.3);
+    });
+  }
+
+  public playArenaEvent(kind: ArenaEventKind): void {
+    if (this.muted) return;
+    this.unlock();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const chord =
+      kind === 'meteor_storm'
+        ? [146.83, 220, 293.66]
+        : kind === 'low_gravity'
+        ? [261.63, 392, 587.33]
+        : kind === 'mana_overcharge'
+        ? [329.63, 493.88, 659.25]
+        : [110, 130.81, 164.81];
+
+    chord.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = idx === 0 ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.exponentialRampToValueAtTime(
+        kind === 'low_gravity' ? freq * 1.12 : freq * 0.96,
+        now + 0.72
+      );
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.11, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.75);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.78);
+    });
   }
 
   public playHitConfirm(isSelfDamage: boolean): void {

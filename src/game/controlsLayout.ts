@@ -1,3 +1,5 @@
+import { ArenaId, GraphicsQuality } from './types';
+
 export type ControlSlotId =
   | 'joystick'
   | 'cast'
@@ -22,6 +24,11 @@ export interface ControlsSettings {
   lookSmoothing: number; // 0..1 (0 = raw instant, 0.35 = silky responsive default)
   hudScale: number; // 0.7..1.2 (default 0.88)
   invertY: boolean;
+  hapticsEnabled: boolean;
+  gyroEnabled: boolean;
+  gyroSensitivity: number; // 0.2..2.5 (default 1.0)
+  graphicsQuality: GraphicsQuality;
+  preferredArenaId: ArenaId;
 }
 
 export const CONTROL_LABELS: Record<ControlSlotId, string> = {
@@ -58,13 +65,20 @@ export const COMPACT_PLACEMENTS: Record<ControlSlotId, ControlPlacement> = {
 
 export const CLAW_PLACEMENTS: Record<ControlSlotId, ControlPlacement> = {
   joystick: { x: 14, y: 74, scale: 0.92, opacity: 0.75 },
-  cast: { x: 15, y: 26, scale: 1.02, opacity: 0.86 }, // top-left index finger fire
-  ward: { x: 86, y: 26, scale: 0.94, opacity: 0.84 }, // top-right index finger parry
+  cast: { x: 15, y: 26, scale: 1.02, opacity: 0.86 },
+  ward: { x: 86, y: 26, scale: 0.94, opacity: 0.84 },
   blink: { x: 89, y: 58, scale: 0.88, opacity: 0.82 },
   jump: { x: 88, y: 79, scale: 0.9, opacity: 0.84 },
   spells: { x: 50, y: 90, scale: 0.82, opacity: 0.82 },
   weave: { x: 29, y: 90, scale: 0.78, opacity: 0.76 },
 };
+
+function defaultGraphicsPreset(): GraphicsQuality {
+  if (typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0)) {
+    return 'medium';
+  }
+  return 'high';
+}
 
 export const DEFAULT_CONTROLS_SETTINGS: ControlsSettings = {
   version: 1,
@@ -74,6 +88,11 @@ export const DEFAULT_CONTROLS_SETTINGS: ControlsSettings = {
   lookSmoothing: 0.35,
   hudScale: 0.88,
   invertY: false,
+  hapticsEnabled: true,
+  gyroEnabled: false,
+  gyroSensitivity: 1.0,
+  graphicsQuality: defaultGraphicsPreset(),
+  preferredArenaId: 'sanctum',
 };
 
 export function clonePlacements(
@@ -105,6 +124,16 @@ function sanitizePlacement(
     scale: clamp(typeof raw?.scale === 'number' ? raw.scale : fallback.scale, 0.6, 1.55),
     opacity: clamp(typeof raw?.opacity === 'number' ? raw.opacity : fallback.opacity, 0.3, 1.0),
   };
+}
+
+function sanitizeGraphicsQuality(raw: unknown): GraphicsQuality {
+  if (raw === 'low' || raw === 'medium' || raw === 'high') return raw;
+  return defaultGraphicsPreset();
+}
+
+function sanitizeArena(raw: unknown): ArenaId {
+  if (raw === 'sanctum' || raw === 'foundry' || raw === 'glacier') return raw;
+  return 'sanctum';
 }
 
 export function loadControlsSettings(): ControlsSettings {
@@ -166,6 +195,18 @@ export function loadControlsSettings(): ControlsSettings {
         1.2
       ),
       invertY: Boolean(parsed.invertY),
+      hapticsEnabled:
+        typeof parsed.hapticsEnabled === 'boolean' ? parsed.hapticsEnabled : true,
+      gyroEnabled: Boolean(parsed.gyroEnabled),
+      gyroSensitivity: clamp(
+        typeof parsed.gyroSensitivity === 'number'
+          ? parsed.gyroSensitivity
+          : DEFAULT_CONTROLS_SETTINGS.gyroSensitivity,
+        0.2,
+        2.5
+      ),
+      graphicsQuality: sanitizeGraphicsQuality(parsed.graphicsQuality),
+      preferredArenaId: sanitizeArena(parsed.preferredArenaId),
     };
   } catch {
     return {

@@ -2,6 +2,9 @@ package com.shatteredsanctum.arena;
 
 import android.content.Context;
 import android.net.wifi.WifiManager;
+import android.os.Build;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -31,9 +34,10 @@ import java.util.regex.Pattern;
 import org.json.JSONObject;
 
 /**
- * Capacitor Native Plugin for Offline Local Wi-Fi PvP:
+ * Capacitor Native Plugin for Offline 4-Player Wi-Fi PvP & Native Android Haptics:
  * - Hosts an embedded LocalArenaServer on TCP port 38420 and broadcasts UDP discovery beacons on port 41234.
  * - Listens for UDP beacons from other hosts on the same Wi-Fi network / hotspot (zero internet required).
+ * - Triggers native Android tactile haptic feedback patterns for combat feel.
  */
 @CapacitorPlugin(name = "LanArena")
 public class LanArenaPlugin extends Plugin {
@@ -51,6 +55,9 @@ public class LanArenaPlugin extends Plugin {
         int port;
         String hostName;
         String roomCode;
+        String arenaId;
+        String lanMode;
+        boolean eventsEnabled;
         int players;
         int maxPlayers;
         int roundNumber;
@@ -67,6 +74,9 @@ public class LanArenaPlugin extends Plugin {
             obj.put("port", port);
             obj.put("hostName", hostName);
             obj.put("roomCode", roomCode);
+            obj.put("arenaId", arenaId);
+            obj.put("lanMode", lanMode);
+            obj.put("eventsEnabled", eventsEnabled);
             obj.put("players", players);
             obj.put("maxPlayers", maxPlayers);
             obj.put("roundNumber", roundNumber);
@@ -98,6 +108,9 @@ public class LanArenaPlugin extends Plugin {
     public void startHosting(PluginCall call) {
         String hostName = call.getString("hostName", "Archmage");
         String roomCode = call.getString("roomCode", "");
+        String arenaId = call.getString("arenaId", "sanctum");
+        String lanMode = call.getString("lanMode", "ffa");
+        boolean eventsEnabled = Boolean.TRUE.equals(call.getBoolean("eventsEnabled", true));
         int preferredPort = call.getInt("port", DEFAULT_WS_PORT);
 
         try {
@@ -105,6 +118,9 @@ public class LanArenaPlugin extends Plugin {
                 preferredPort,
                 hostName,
                 roomCode,
+                arenaId,
+                lanMode,
+                eventsEnabled,
                 (code, name, count, round) -> {
                     // Beacon thread reads live values from arenaServer automatically
                 }
@@ -154,6 +170,41 @@ public class LanArenaPlugin extends Plugin {
         call.resolve(ret);
     }
 
+    @SuppressWarnings("deprecation")
+    @PluginMethod
+    public void vibrate(PluginCall call) {
+        String pattern = call.getString("pattern", "cast");
+        try {
+            Context ctx = getContext();
+            if (ctx != null) {
+                Vibrator vib = (Vibrator) ctx.getSystemService(Context.VIBRATOR_SERVICE);
+                if (vib != null && vib.hasVibrator()) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        if ("parry".equals(pattern)) {
+                            vib.vibrate(VibrationEffect.createWaveform(new long[] { 0, 24, 30, 42 }, new int[] { 0, 210, 0, 255 }, -1));
+                        } else if ("damage".equals(pattern)) {
+                            vib.vibrate(VibrationEffect.createWaveform(new long[] { 0, 34, 24, 34 }, new int[] { 0, 220, 0, 180 }, -1));
+                        } else if ("pickup".equals(pattern)) {
+                            vib.vibrate(VibrationEffect.createWaveform(new long[] { 0, 18, 22, 26 }, new int[] { 0, 150, 0, 220 }, -1));
+                        } else if ("quake".equals(pattern)) {
+                            vib.vibrate(VibrationEffect.createWaveform(new long[] { 0, 45, 32, 50 }, new int[] { 0, 190, 0, 230 }, -1));
+                        } else if ("hit".equals(pattern)) {
+                            vib.vibrate(VibrationEffect.createOneShot(24, 200));
+                        } else {
+                            vib.vibrate(VibrationEffect.createOneShot(15, 140));
+                        }
+                    } else {
+                        long ms = "parry".equals(pattern) ? 55 : "damage".equals(pattern) ? 45 : "quake".equals(pattern) ? 65 : 18;
+                        vib.vibrate(ms);
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // ignore on devices without vibration permission/hardware
+        }
+        call.resolve();
+    }
+
     @Override
     protected void handleOnDestroy() {
         stopHostingInternal();
@@ -178,10 +229,13 @@ public class LanArenaPlugin extends Plugin {
                         beacon.put("magic", BEACON_MAGIC);
                         beacon.put("hostName", arenaServer.getHostName());
                         beacon.put("roomCode", arenaServer.getRoomCode());
+                        beacon.put("arenaId", arenaServer.getArenaId());
+                        beacon.put("lanMode", arenaServer.getLanMode());
+                        beacon.put("eventsEnabled", arenaServer.isEventsEnabled());
                         beacon.put("ip", ip);
                         beacon.put("port", port);
                         beacon.put("players", Math.max(1, arenaServer.getPlayerCount()));
-                        beacon.put("maxPlayers", 2);
+                        beacon.put("maxPlayers", LocalArenaServer.MAX_PLAYERS);
                         beacon.put("roundNumber", arenaServer.getRoundNumber());
 
                         byte[] data = beacon.toString().getBytes(StandardCharsets.UTF_8);
@@ -292,7 +346,6 @@ public class LanArenaPlugin extends Plugin {
                 return;
             }
 
-            // Prefer actual UDP packet source IPv4 address for authenticity
             String senderIp = pkt.getAddress() != null ? pkt.getAddress().getHostAddress() : "";
             String announcedIp = obj.optString("ip", "").trim();
             String ip = isValidPrivateOrLanIpv4(senderIp) ? senderIp
@@ -302,7 +355,6 @@ public class LanArenaPlugin extends Plugin {
             int port = obj.optInt("port", 0);
             if (port < 1024 || port > 65535) return;
 
-            // Skip our own hosted beacon when we are currently hosting
             if (arenaServer.isRunning() && port == arenaServer.getPort()) {
                 String myIp = resolveLocalWifiIp();
                 if (ip.equals(myIp) || "127.0.0.1".equals(ip)) {
@@ -317,8 +369,13 @@ public class LanArenaPlugin extends Plugin {
             String roomCode = obj.optString("roomCode", "").trim().toUpperCase(Locale.US).replaceAll("[^A-Z0-9]", "");
             if (roomCode.length() > 6) roomCode = roomCode.substring(0, 6);
 
-            int players = Math.max(0, Math.min(2, obj.optInt("players", 1)));
-            int maxPlayers = Math.max(2, Math.min(4, obj.optInt("maxPlayers", 2)));
+            String arena = obj.optString("arenaId", "sanctum");
+            if (!"foundry".equals(arena) && !"glacier".equals(arena)) arena = "sanctum";
+            String mode = "teams".equals(obj.optString("lanMode", "ffa")) ? "teams" : "ffa";
+            boolean events = obj.optBoolean("eventsEnabled", true);
+
+            int players = Math.max(0, Math.min(LocalArenaServer.MAX_PLAYERS, obj.optInt("players", 1)));
+            int maxPlayers = Math.max(2, Math.min(LocalArenaServer.MAX_PLAYERS, obj.optInt("maxPlayers", LocalArenaServer.MAX_PLAYERS)));
             int roundNumber = Math.max(1, Math.min(99, obj.optInt("roundNumber", 1)));
 
             String key = ip + ":" + port + ":" + roomCode;
@@ -335,6 +392,9 @@ public class LanArenaPlugin extends Plugin {
             host.port = port;
             host.hostName = hostName;
             host.roomCode = roomCode;
+            host.arenaId = arena;
+            host.lanMode = mode;
+            host.eventsEnabled = events;
             host.players = players;
             host.maxPlayers = maxPlayers;
             host.roundNumber = roundNumber;

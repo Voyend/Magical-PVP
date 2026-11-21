@@ -1,5 +1,14 @@
 import { ControlSlotId } from './controlsLayout';
-import { RuneType, SpellAugment, SpellShape } from './types';
+import {
+  ArenaEventKind,
+  ArenaId,
+  GraphicsQuality,
+  LanMatchMode,
+  PowerUpKind,
+  RuneType,
+  SpellAugment,
+  SpellShape,
+} from './types';
 
 export type Language = 'en' | 'ar';
 
@@ -37,12 +46,13 @@ export const STRINGS = {
     // Title Screen
     appTitleUpper: 'SHATTERED',
     appTitleLower: 'SANCTUM',
-    subtitle: 'First-Person Spellweaving PvP · Destructible Stone · Offline Wi-Fi LAN',
+    subtitle: '4-Player Spellweaving PvP · 3 Destructible Arenas · Offline Wi-Fi LAN',
     enterDuel: 'Enter Duel',
     lanArena: 'Wi-Fi LAN Arena',
     grimoireForge: 'Grimoire Forge',
     controls: 'Controls',
     languageToggle: 'العربية',
+    arenaSelectLabel: 'Select Arena',
     touchHint: 'Drag anywhere to aim · Hold Cast to charge & aim · Tap Controls above to customize',
     desktopHint:
       'WASD Move · LMB Cast (Hold Charge) · RMB / F Parry · Shift Blink · 1–3 Spells · Q/E Weave · Esc Pause',
@@ -55,28 +65,47 @@ export const STRINGS = {
     roundLabel: 'ROUND',
     hpShort: 'HP',
     mpShort: 'MP',
+    shShort: 'SH',
     vitality: 'Vitality',
     arcaneMana: 'Arcane Mana',
+    arcaneShield: 'Shield',
     ruinsShattered: 'RUINS SHATTERED',
     roomLabel: 'ROOM',
     rmbParry: 'RMB Parry',
     shiftBlink: 'Shift Blink',
     liveWeave: 'Live Weave',
-    waitingForFriend: 'Waiting for player on local Wi-Fi',
+    waitingForFriend: 'Waiting for wizards on local Wi-Fi (up to 4)',
     roomCodeTag: 'Room',
     hostAddressTag: 'Wi-Fi Host',
-    copyInvite: 'Copy Invite Link',
+    copyInvite: 'Copy Invite',
     copied: 'Copied!',
     perfectParryBanner: 'PERFECT PARRY · DEFLECTED',
     clickToLock: 'Click arena to lock aim · Drag also supported',
     castLabel: 'CAST',
     parryLabel: 'PARRY',
+    spectatingTitle: 'SPECTATING ROUND',
+    spectatingSub: 'Awaiting round conclusion — pillars restore next round',
+    teamSolar: 'Solar Vanguard',
+    teamAstral: 'Astral Covenant',
+    teamSolarShort: 'SOLAR',
+    teamAstralShort: 'ASTRAL',
+    modeFfa: 'FFA',
+    modeTeams: '2v2',
+    modeFfaFull: 'Free-for-All (Up to 4)',
+    modeTeamsFull: '2v2 Teams',
+    swapTeam: 'Swap Team',
+    startMatchBtn: 'Start / Reset',
+    eventsLabel: 'Events & Relics',
+    eventsOn: 'Events: On',
+    eventsOff: 'Events: Off',
+    aliveTag: 'ALIVE',
+    outTag: 'OUT',
 
     // Pause / Round / Match
     sanctumPaused: 'Sanctum Paused',
-    pauseSubtitle: 'Adjust touch layout, camera sensitivity, language, or reforge spells.',
+    pauseSubtitle: 'Adjust touch layout, camera, gyro, graphics, language, or reforge spells.',
     resumeDuel: 'Resume Duel',
-    customizeControls: 'Customize Controls & Camera',
+    customizeControls: 'Controls, Gyro & Graphics',
     touchOn: 'Touch: On',
     touchOff: 'Touch: Off',
     titleShort: 'Title',
@@ -85,18 +114,20 @@ export const STRINGS = {
     sanctumClaimed: 'Sanctum Claimed',
     banished: 'Banished',
     stalemate: 'Stalemate',
-    restoringPillars: 'Restoring shattered stone pillars for next round...',
+    winnerBanner: '{name} Wins Round',
+    restoringPillars: 'Restoring shattered cover for next round...',
     lanMatchComplete: 'Wi-Fi LAN Match Complete',
     duelComplete: 'Duel Complete',
     archmageVictorious: 'Archmage Victorious',
     defeated: 'Defeated',
+    matchChampion: '{name} Claims the Sanctum',
     perfectParries: 'Perfect Parries',
     stoneShattered: 'Stone Shattered',
     rematch: 'Rematch',
 
-    // Layout & Camera Editor
+    // Layout, Camera, Gyro & Graphics Editor
     touchLayoutTab: 'Touch Layout',
-    cameraHudTab: 'Camera & HUD',
+    cameraHudTab: 'Camera & Device',
     reset: 'Reset',
     save: 'Save',
     cancel: 'Cancel',
@@ -112,28 +143,35 @@ export const STRINGS = {
     cameraSmoothing: 'Cam Smoothing',
     hudSize: 'HUD Size',
     invertY: 'Invert Look Y-Axis',
+    hapticsLabel: 'Haptic Feedback',
+    gyroLabel: 'Gyroscope Aim',
+    gyroSensitivity: 'Gyro Sensitivity',
+    graphicsLabel: 'Graphics Quality',
     languageLabel: 'Language',
     editorHint: 'Drag any button to reposition · Tap to resize or fade · Saved automatically to device',
     pxUnit: 'px',
 
     // LAN Wi-Fi Modal
-    lanModalTitle: 'Local Wi-Fi LAN Arena',
-    offlineWifiBadge: 'Offline Wi-Fi UDP Discovery · No Internet Needed',
+    lanModalTitle: 'Local Wi-Fi LAN Arena (Up to 4 Players)',
+    offlineWifiBadge: 'Offline Wi-Fi UDP Discovery · Up to 4 Wizards · No Internet Needed',
     localDeviceIp: 'Your Wi-Fi IP',
     scanningWifi: 'Scanning local Wi-Fi (UDP 41234)...',
     wizardTitle: 'Wizard Name',
     wizardPlaceholder: 'Archmage',
+    matchModeLabel: 'Match Mode',
+    arenaLabel: 'Arena',
+    randomEventsToggle: 'Random Events & Power-Up Relics',
     hostLocalWifi: 'Host Local Wi-Fi Arena',
-    hostLocalDesc: 'Broadcasts IP & port over UDP so nearby players auto-discover you offline',
+    hostLocalDesc: 'Broadcasts IP & port over UDP for up to 4 nearby players offline',
     hostServerRoom: 'Host New Sanctum',
-    hostServerDesc: 'Creates a LAN room & broadcasts on local Wi-Fi',
+    hostServerDesc: 'Creates a 4-player LAN room & broadcasts on local Wi-Fi',
     discoveredHostsTitle: 'Nearby Wi-Fi Arenas (UDP Auto-Discovery)',
     refresh: 'Refresh',
     wizardsCount: '{p}/{max} Wizards · Round {r}',
     full: 'Full',
-    joinDuel: 'Join Duel',
+    joinDuel: 'Join Arena',
     noUdpHostsApk:
-      'No nearby Wi-Fi hosts detected yet. Make sure both phones are on the same Wi-Fi or Hotspot, then tap Host Local Wi-Fi Arena on one phone.',
+      'No nearby Wi-Fi hosts detected yet. Make sure all phones are on the same Wi-Fi or Hotspot, then tap Host Local Wi-Fi Arena on one phone.',
     noUdpHostsWeb:
       'No open LAN rooms found yet. Tap Host New Sanctum or connect to a friend’s IP below.',
     manualConnectToggle: 'Manual IP : Port / Custom Server',
@@ -164,7 +202,7 @@ export const STRINGS = {
     inscribeGrimoire: 'Inscribe Grimoire',
 
     // Offline & PWA
-    offlineBanner: 'Offline Mode — Solo Duel & Local Wi-Fi LAN work without internet',
+    offlineBanner: 'Offline Mode — Solo Duel & 4-Player Local Wi-Fi LAN work without internet',
     installAndroidApp: 'Install Android App',
     installOnIos: 'Install on iOS',
     installOnAndroid: 'Install on Android',
@@ -174,12 +212,13 @@ export const STRINGS = {
     // Title Screen
     appTitleUpper: 'الملاذ',
     appTitleLower: 'المُحطَّم',
-    subtitle: 'قتال سحرة منظور أول · حجارة قابلة للتدمير · شبكة واي فاي محلية بدون إنترنت',
+    subtitle: 'قتال 4 سحرة منظور أول · 3 ساحات قابلة للتدمير · واي فاي محلي بدون إنترنت',
     enterDuel: 'بدء المبارزة',
     lanArena: 'ساحة الواي فاي المحلية',
     grimoireForge: 'مصنع التعاويذ',
     controls: 'التحكم',
     languageToggle: 'English',
+    arenaSelectLabel: 'اختر الساحة',
     touchHint: 'اسحب في أي مكان للتصويب · اضغط مطولاً على الإلقاء للشحن · خصص الأزرار من التحكم',
     desktopHint:
       'WASD حركة · زر الفأرة الأيسر إلقاء · الأيمن/F صد · Shift انتقال · 1–3 تعاويذ · Q/E نسج · Esc إيقاف',
@@ -192,28 +231,47 @@ export const STRINGS = {
     roundLabel: 'الجولة',
     hpShort: 'صحة',
     mpShort: 'طاقة',
+    shShort: 'درع',
     vitality: 'الحيوية',
     arcaneMana: 'الطاقة السحرية',
+    arcaneShield: 'الدرع',
     ruinsShattered: 'الحجارة المحطمة',
     roomLabel: 'غرفة',
     rmbParry: 'صد (أيمَن)',
     shiftBlink: 'انتقال (Shift)',
     liveWeave: 'نسج مباشر',
-    waitingForFriend: 'بانتظار انضمام لاعب على نفس الواي فاي',
+    waitingForFriend: 'بانتظار انضمام سحرة على نفس الواي فاي (حتى 4)',
     roomCodeTag: 'الغرفة',
     hostAddressTag: 'عنوان المضيف',
-    copyInvite: 'نسخ رابط الدعوة',
+    copyInvite: 'نسخ الدعوة',
     copied: 'تم النسخ!',
     perfectParryBanner: 'صد مثالي · تم عكس التعويذة',
     clickToLock: 'انقر على الساحة لقفل التصويب · يمكنك السحب أيضاً',
     castLabel: 'إلقاء',
     parryLabel: 'صد',
+    spectatingTitle: 'وضع المشاهدة',
+    spectatingSub: 'بانتظار انتهاء الجولة — ستعود للقتال في الجولة التالية',
+    teamSolar: 'طليعة الشمس',
+    teamAstral: 'ميثاق النجوم',
+    teamSolarShort: 'الشمس',
+    teamAstralShort: 'النجوم',
+    modeFfa: 'الكل ضد الكل',
+    modeTeams: '2 ضد 2',
+    modeFfaFull: 'الكل ضد الكل (حتى 4)',
+    modeTeamsFull: 'فرق 2 ضد 2',
+    swapTeam: 'تبديل الفريق',
+    startMatchBtn: 'بدء / إعادة',
+    eventsLabel: 'الأحداث والآثار',
+    eventsOn: 'الأحداث: مفعلة',
+    eventsOff: 'الأحداث: متوقفة',
+    aliveTag: 'حي',
+    outTag: 'خارج',
 
     // Pause / Round / Match
     sanctumPaused: 'إيقاف مؤقت',
-    pauseSubtitle: 'خصص أزرار اللمس أو حساسية الكاميرا أو اللغة أو أعد صياغة التعاويذ.',
+    pauseSubtitle: 'خصص أزرار اللمس والكاميرا والجيروسكوب والرسوميات واللغة أو أعد صياغة التعاويذ.',
     resumeDuel: 'استئناف المبارزة',
-    customizeControls: 'تخصيص التحكم والكاميرا',
+    customizeControls: 'التحكم والجيروسكوب والرسوميات',
     touchOn: 'اللمس: مفعل',
     touchOff: 'اللمس: متوقف',
     titleShort: 'الرئيسية',
@@ -222,18 +280,20 @@ export const STRINGS = {
     sanctumClaimed: 'انتصار في الجولة',
     banished: 'تم نفيك',
     stalemate: 'تعادل',
-    restoringPillars: 'جاري ترميم الأعمدة الحجرية للجولة التالية...',
+    winnerBanner: 'فوز {name} بالجولة',
+    restoringPillars: 'جاري ترميم الحجارة والتحصينات للجولة التالية...',
     lanMatchComplete: 'انتهت مبارزة الواي فاي',
     duelComplete: 'انتهت المبارزة',
     archmageVictorious: 'انتصار الساحر الأعظم',
     defeated: 'هزيمة',
+    matchChampion: '{name} يسيطر على الملاذ',
     perfectParries: 'الصد المثالي',
     stoneShattered: 'الحجارة المحطمة',
     rematch: 'إعادة المباراة',
 
-    // Layout & Camera Editor
+    // Layout, Camera, Gyro & Graphics Editor
     touchLayoutTab: 'تخطيط اللمس',
-    cameraHudTab: 'الكاميرا والواجهة',
+    cameraHudTab: 'الكاميرا والجهاز',
     reset: 'إعادة ضبط',
     save: 'حفظ',
     cancel: 'إلغاء',
@@ -249,28 +309,35 @@ export const STRINGS = {
     cameraSmoothing: 'نعومة الكاميرا',
     hudSize: 'حجم الواجهة',
     invertY: 'عكس المحور الرأسي',
+    hapticsLabel: 'الاهتزاز اللمسي',
+    gyroLabel: 'تصويب الجيروسكوب',
+    gyroSensitivity: 'حساسية الجيروسكوب',
+    graphicsLabel: 'جودة الرسوميات',
     languageLabel: 'اللغة',
     editorHint: 'اسحب أي زر لتغيير مكانه · اضغط عليه لتغيير الحجم أو الشفافية · يتم الحفظ تلقائياً',
     pxUnit: 'بكسل',
 
     // LAN Wi-Fi Modal
-    lanModalTitle: 'ساحة الواي فاي المحلية (LAN)',
-    offlineWifiBadge: 'اكتشاف تلقائي عبر UDP · يعمل بدون إنترنت تماماً',
+    lanModalTitle: 'ساحة الواي فاي المحلية (حتى 4 لاعبين)',
+    offlineWifiBadge: 'اكتشاف تلقائي عبر UDP · حتى 4 سحرة · بدون إنترنت',
     localDeviceIp: 'عنوان جهازك',
     scanningWifi: 'جاري البحث عن لاعبين على نفس الشبكة (UDP 41234)...',
     wizardTitle: 'اسم الساحر',
     wizardPlaceholder: 'الساحر الأعظم',
+    matchModeLabel: 'نمط اللعب',
+    arenaLabel: 'الساحة',
+    randomEventsToggle: 'الأحداث العشوائية وآثار القوة',
     hostLocalWifi: 'استضافة ساحة واي فاي محلية',
-    hostLocalDesc: 'يبث عنوان IP والمنفذ عبر UDP ليجدك اللاعبون تلقائياً بدون إنترنت',
+    hostLocalDesc: 'يبث عنوان IP والمنفذ عبر UDP ليجدك حتى 4 لاعبين تلقائياً بدون إنترنت',
     hostServerRoom: 'إنشاء ساحة محلية جديدة',
-    hostServerDesc: 'ينشئ غرفة ويبثها عبر الشبكة المحلية',
+    hostServerDesc: 'ينشئ غرفة لـ 4 لاعبين ويبثها عبر الشبكة المحلية',
     discoveredHostsTitle: 'الساحات القريبة على الشبكة (اكتشاف UDP)',
     refresh: 'تحديث',
     wizardsCount: '{p}/{max} سحرة · الجولة {r}',
     full: 'ممتلئة',
-    joinDuel: 'انضمام للمبارزة',
+    joinDuel: 'انضمام للساحة',
     noUdpHostsApk:
-      'لم يتم العثور على ساحات قريبة بعد. تأكد من اتصال الهاتفين بنفس شبكة الواي فاي أو نقطة الاتصال، ثم اضغط على استضافة ساحة واي فاي محلية على أحد الهاتفين.',
+      'لم يتم العثور على ساحات قريبة بعد. تأكد من اتصال جميع الهواتف بنفس شبكة الواي فاي أو نقطة الاتصال، ثم اضغط استضافة ساحة واي فاي محلية على أحد الهواتف.',
     noUdpHostsWeb:
       'لا توجد غرف مفتوحة حالياً. اضغط إنشاء ساحة جديدة أو اتصل بعنوان IP المضيف بالأسفل.',
     manualConnectToggle: 'اتصال يدوي عبر IP والمنفذ',
@@ -301,7 +368,7 @@ export const STRINGS = {
     inscribeGrimoire: 'حفظ كتاب التعاويذ',
 
     // Offline & PWA
-    offlineBanner: 'وضع بدون إنترنت — المبارزة الفردية وساحة الواي فاي المحلية تعملان بدون إنترنت',
+    offlineBanner: 'وضع بدون إنترنت — المبارزة الفردية وساحة 4 لاعبين على الواي فاي تعملان بدون إنترنت',
     installAndroidApp: 'تثبيت تطبيق أندرويد',
     installOnIos: 'تثبيت على آيفون',
     installOnAndroid: 'تثبيت على أندرويد',
@@ -338,12 +405,14 @@ export const RUNE_LABELS_I18N: Record<Language, Record<RuneType, string>> = {
     glacies: 'Glacies',
     fulgur: 'Fulgur',
     terra: 'Terra',
+    umbra: 'Umbra',
   },
   ar: {
     ignis: 'النار',
     glacies: 'الجليد',
     fulgur: 'البرق',
     terra: 'الأرض',
+    umbra: 'الفراغ',
   },
 };
 
@@ -352,11 +421,13 @@ export const SHAPE_I18N: Record<Language, Record<SpellShape, { label: string; de
     orb: { label: 'Arcane Orb', desc: 'Balanced velocity & splash impact.' },
     lance: { label: 'Piercing Lance', desc: 'Ultra-fast sniper bolt for pinpoint duels.' },
     mortar: { label: 'Siege Mortar', desc: 'Arcing artillery that shatters stone cover.' },
+    nova: { label: 'Arcane Nova', desc: '360° shockwave ring blasting nearby wizards.' },
   },
   ar: {
     orb: { label: 'كرة سحرية', desc: 'سرعة متوازنة وانفجار متوسط.' },
     lance: { label: 'رمح خارق', desc: 'طلقة فائقة السرعة للتصويب الدقيق.' },
     mortar: { label: 'قذيفة حصار', desc: 'قذيفة مقوسة تدمر الحجارة والتحصينات.' },
+    nova: { label: 'موجة نوفا', desc: 'موجة صدمة دائرية تدمر القريبين حولك.' },
   },
 };
 
@@ -366,12 +437,88 @@ export const AUGMENT_I18N: Record<
 > = {
   en: {
     overcharge: { label: 'Overcharge', desc: '+28% wizard damage & stronger knockback.' },
-    swiftcast: { label: 'Swiftcast', desc: '-28% cooldown & -18% mana cost.' },
-    siege: { label: 'Breaker', desc: '+65% damage against stone pillars & walls.' },
+    swiftcast: { label: 'Swiftcast', desc: '-26% cooldown & +22% projectile speed.' },
+    siege: { label: 'Breaker', desc: '+85% damage against stone pillars & walls.' },
   },
   ar: {
     overcharge: { label: 'شحن فائق', desc: '+28% ضرر للسحرة ودفع أقوى.' },
-    swiftcast: { label: 'إلقاء سريع', desc: '-28% وقت تهدئة و -18% تكلفة طاقة.' },
-    siege: { label: 'محطّم الحجارة', desc: '+65% ضرر ضد الأعمدة والجدران الحجرية.' },
+    swiftcast: { label: 'إلقاء سريع', desc: '-26% وقت تهدئة و +22% سرعة.' },
+    siege: { label: 'محطّم الحجارة', desc: '+85% ضرر ضد الأعمدة والجدران الحجرية.' },
+  },
+};
+
+export const ARENA_I18N: Record<
+  Language,
+  Record<ArenaId, { name: string; trait: string }>
+> = {
+  en: {
+    sanctum: { name: 'Sky Sanctum', trait: 'Balanced floating marble temple' },
+    foundry: { name: 'Obsidian Foundry', trait: 'Volcanic forge bridges & heavy battlements' },
+    glacier: { name: 'Glacier Spire', trait: 'Elevated frost ridges & crystalline pillars' },
+  },
+  ar: {
+    sanctum: { name: 'الملاذ السماوي', trait: 'معبد رخامي طائر متوازن' },
+    foundry: { name: 'مسبك الأوبسيديان', trait: 'جسور بركانية وحصون حجرية ثقيلة' },
+    glacier: { name: 'برج الجليد', trait: 'مرتفعات ثلجية وأعمدة بلورية' },
+  },
+};
+
+export const POWERUP_I18N: Record<
+  Language,
+  Record<PowerUpKind, { name: string; desc: string }>
+> = {
+  en: {
+    overdrive: { name: 'Overdrive Crystal', desc: '+35% Spell Damage' },
+    aegis: { name: 'Aegis Core', desc: '+40 Shield & +25 HP' },
+    aether: { name: 'Aether Font', desc: '2.5x Mana & Haste' },
+    zephyr: { name: 'Zephyr Sigil', desc: '+35% Speed & Jump' },
+  },
+  ar: {
+    overdrive: { name: 'بلورة الاندفاع', desc: '+35% ضرر التعاويذ' },
+    aegis: { name: 'نواة الإيجيس', desc: '+40 درع و +25 صحة' },
+    aether: { name: 'ينبوع الأثير', desc: 'طاقة سريعة وتهدئة أسرع' },
+    zephyr: { name: 'ختم النسيم', desc: '+35% سرعة وقفز أعلى' },
+  },
+};
+
+export const EVENT_I18N: Record<
+  Language,
+  Record<ArenaEventKind, { name: string; desc: string }>
+> = {
+  en: {
+    low_gravity: { name: 'Low-Gravity Rift', desc: 'Soaring arcane leaps & floating arcs' },
+    meteor_storm: { name: 'Arcane Meteor Storm', desc: 'Dodge crimson impact rings from the sky!' },
+    mana_overcharge: { name: 'Mana Overcharge', desc: '2.2x Mana regen & rapid spellweaving' },
+    sanctum_quake: { name: 'Sanctum Quake', desc: 'Tremors crack cover & spawn bonus relics!' },
+  },
+  ar: {
+    low_gravity: { name: 'صدع انعدام الجاذبية', desc: 'قفزات سحرية شاهقة وقذائف طائرة' },
+    meteor_storm: { name: 'عاصفة النيازك السحرية', desc: 'تجنب حلقات السقوط الحمراء من السماء!' },
+    mana_overcharge: { name: 'شحن الطاقة الفائق', desc: 'تجدد طاقة مضاعف وإلقاء أسرع' },
+    sanctum_quake: { name: 'زلزال الملاذ', desc: 'هزات تشقق الحجارة وتستدعي آثار القوة!' },
+  },
+};
+
+export const GRAPHICS_I18N: Record<Language, Record<GraphicsQuality, string>> = {
+  en: {
+    low: 'Low (Max FPS)',
+    medium: 'Medium',
+    high: 'High',
+  },
+  ar: {
+    low: 'منخفضة (أعلى أداء)',
+    medium: 'متوسطة',
+    high: 'عالية',
+  },
+};
+
+export const LAN_MODE_I18N: Record<Language, Record<LanMatchMode, string>> = {
+  en: {
+    ffa: 'FFA (4P)',
+    teams: '2v2 Teams',
+  },
+  ar: {
+    ffa: 'الكل ضد الكل',
+    teams: 'فرق 2 ضد 2',
   },
 };

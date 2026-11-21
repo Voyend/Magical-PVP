@@ -8,20 +8,40 @@ import {
   ChevronDown,
   ChevronUp,
   Server,
+  Zap,
 } from 'lucide-react';
-import { Language, STRINGS } from '../game/i18n';
+import { ARENA_ORDER, ARENA_THEMES, sanitizeArenaId } from '../game/arenaLayout';
+import { ARENA_I18N, LAN_MODE_I18N, Language, STRINGS } from '../game/i18n';
 import {
   refreshNativeUdpDiscovery,
   startNativeUdpDiscovery,
   supportsNativeOfflineLan,
 } from '../game/lanDiscovery';
 import { buildApiUrl, getArenaServerUrl, setArenaServerUrl } from '../game/serverConfig';
-import { LanInfoResponse, UdpDiscoveredHost } from '../game/types';
+import {
+  ArenaId,
+  LanInfoResponse,
+  LanMatchMode,
+  UdpDiscoveredHost,
+} from '../game/types';
+
+export interface LanHostOptions {
+  arenaId: ArenaId;
+  lanMode: LanMatchMode;
+  eventsEnabled: boolean;
+}
 
 interface LanLobbyModalProps {
   lang: Language;
-  onHost: (wizardName: string, customCode?: string, serverUrl?: string) => void;
-  onHostOfflineWifi: (wizardName: string) => void;
+  defaultArenaId: ArenaId;
+  defaultEventsEnabled: boolean;
+  onHost: (
+    wizardName: string,
+    opts: LanHostOptions,
+    customCode?: string,
+    serverUrl?: string
+  ) => void;
+  onHostOfflineWifi: (wizardName: string, opts: LanHostOptions) => void;
   onJoin: (wizardName: string, code: string, serverUrl?: string) => void;
   onClose: () => void;
   errorMessage: string | null;
@@ -30,6 +50,8 @@ interface LanLobbyModalProps {
 
 export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({
   lang,
+  defaultArenaId,
+  defaultEventsEnabled,
   onHost,
   onHostOfflineWifi,
   onJoin,
@@ -38,9 +60,15 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({
   initialRoomCode = '',
 }) => {
   const t = STRINGS[lang];
+  const arenaLabels = ARENA_I18N[lang];
+  const modeLabels = LAN_MODE_I18N[lang];
   const isNativeLan = supportsNativeOfflineLan();
 
   const [wizardName, setWizardName] = useState(lang === 'ar' ? 'الساحر' : 'Archmage');
+  const [hostArenaId, setHostArenaId] = useState<ArenaId>(defaultArenaId);
+  const [hostMode, setHostMode] = useState<LanMatchMode>('ffa');
+  const [hostEvents, setHostEvents] = useState<boolean>(defaultEventsEnabled);
+
   const [localIp, setLocalIp] = useState<string>('');
   const [udpHosts, setUdpHosts] = useState<UdpDiscoveredHost[]>([]);
   const [lanInfo, setLanInfo] = useState<LanInfoResponse | null>(null);
@@ -152,8 +180,12 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({
     onJoin(wizardName, manualCode.trim().toUpperCase(), targetUrl);
   };
 
-  // Combine UDP-discovered local Wi-Fi hosts + web server rooms without duplicates
   const webRooms = !isNativeLan && lanInfo ? lanInfo.rooms : [];
+  const hostOpts: LanHostOptions = {
+    arenaId: hostArenaId,
+    lanMode: hostMode,
+    eventsEnabled: hostEvents,
+  };
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#090710]/85 p-3 sm:p-4">
@@ -178,7 +210,7 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({
 
         <div className="flex flex-col gap-3.5 overflow-y-auto p-4 sm:p-5">
           {/* Local Wi-Fi UDP Status Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#38bdf8]/35 bg-[#0f1a2a] px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#38bdf8]/35 bg-[#0f1a2a] px-3.5 py-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-[#7dd3fc]">
               <Radio size={15} className="shrink-0 text-[#38bdf8]" />
               <span>{t.offlineWifiBadge}</span>
@@ -205,7 +237,7 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({
                 value={wizardName}
                 onChange={(e) => setWizardName(e.target.value)}
                 placeholder={t.wizardPlaceholder}
-                className="w-full rounded border border-[#d4a459]/35 bg-[#1b152b] px-3 py-2.5 text-sm text-white outline-none focus:border-[#e4b464]"
+                className="w-full rounded border border-[#d4a459]/35 bg-[#1b152b] px-3 py-2 text-sm text-white outline-none focus:border-[#e4b464]"
               />
             </div>
 
@@ -213,12 +245,12 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({
               type="button"
               onClick={() => {
                 if (isNativeLan) {
-                  onHostOfflineWifi(wizardName);
+                  onHostOfflineWifi(wizardName, hostOpts);
                 } else {
-                  onHost(wizardName, undefined, manualHost.trim() || getArenaServerUrl());
+                  onHost(wizardName, hostOpts, undefined, manualHost.trim() || getArenaServerUrl());
                 }
               }}
-              className="flex flex-col items-center justify-center rounded border border-[#f5c778] bg-[#b8471c] px-4 py-2.5 text-center transition-colors hover:bg-[#cf5323] sm:self-end"
+              className="flex flex-col items-center justify-center rounded border border-[#f5c778] bg-[#b8471c] px-4 py-2 text-center transition-colors hover:bg-[#cf5323] sm:self-end"
             >
               <span className="font-display text-xs font-bold tracking-[0.12em] text-white uppercase sm:text-sm">
                 {isNativeLan ? t.hostLocalWifi : t.hostServerRoom}
@@ -227,6 +259,75 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({
                 {isNativeLan ? t.hostLocalDesc : t.hostServerDesc}
               </span>
             </button>
+          </div>
+
+          {/* Host Match Configuration: Mode (FFA / 2v2), 3 Arenas, Events Toggle */}
+          <div className="grid gap-2.5 rounded border border-[#d4a459]/25 bg-[#181326] p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] font-semibold tracking-wider text-[#b4a490] uppercase">
+                  {t.matchModeLabel}:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setHostMode('ffa')}
+                  className={`rounded border px-2.5 py-1 text-[11px] font-bold uppercase ${
+                    hostMode === 'ffa'
+                      ? 'border-[#e4b464] bg-[#2a2042] text-white'
+                      : 'border-white/15 bg-[#120e1c] text-[#a99b88]'
+                  }`}
+                >
+                  {t.modeFfaFull}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHostMode('teams')}
+                  className={`rounded border px-2.5 py-1 text-[11px] font-bold uppercase ${
+                    hostMode === 'teams'
+                      ? 'border-[#38bdf8] bg-[#12263b] text-[#bae6fd]'
+                      : 'border-white/15 bg-[#120e1c] text-[#a99b88]'
+                  }`}
+                >
+                  {t.modeTeamsFull}
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setHostEvents((v) => !v)}
+                className={`flex items-center gap-1 rounded border px-2.5 py-1 text-[11px] font-bold uppercase ${
+                  hostEvents
+                    ? 'border-[#f59e0b]/60 bg-[#2d1d10] text-[#fde68a]'
+                    : 'border-white/15 bg-[#120e1c] text-[#9b8d7d]'
+                }`}
+              >
+                <Zap size={11} />
+                {hostEvents ? t.eventsOn : t.eventsOff}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5">
+              {ARENA_ORDER.map((id) => {
+                const active = hostArenaId === id;
+                const accent = ARENA_THEMES[id].accentHex;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setHostArenaId(id)}
+                    className={`rounded border px-2 py-1.5 text-start transition-colors ${
+                      active
+                        ? 'bg-[#261d3b] text-white'
+                        : 'border-white/10 bg-[#130f1e] text-[#b4a490] hover:border-white/25'
+                    }`}
+                    style={{ borderColor: active ? accent : undefined }}
+                  >
+                    <div className="truncate text-[11px] font-bold">{arenaLabels[id].name}</div>
+                    <div className="truncate text-[9px] text-[#9f9180]">{arenaLabels[id].trait}</div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {errorMessage && (
@@ -255,13 +356,15 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({
               <div className="flex flex-col gap-2">
                 {udpHosts.map((host) => {
                   const isFull = host.players >= host.maxPlayers;
+                  const aId = sanitizeArenaId(host.arenaId);
+                  const modeKey: LanMatchMode = host.lanMode === 'teams' ? 'teams' : 'ffa';
                   return (
                     <div
                       key={host.id}
                       className="flex items-center justify-between gap-2 rounded border border-[#38bdf8]/35 bg-[#151c2e] px-3.5 py-2.5"
                     >
                       <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="truncate text-sm font-bold text-white">
                             {host.hostName}
                           </span>
@@ -270,17 +373,23 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({
                               {host.roomCode}
                             </span>
                           )}
-                          <span className="font-mono-num text-[11px] text-[#7dd3fc]">
-                            {host.ip}:{host.port}
+                          <span className="rounded bg-[#10263a] px-1.5 py-0.5 text-[10px] font-bold text-[#7dd3fc]">
+                            {modeLabels[modeKey]}
+                          </span>
+                          <span className="rounded bg-[#221a36] px-1.5 py-0.5 text-[10px] text-[#e8d5b7]">
+                            {arenaLabels[aId].name}
                           </span>
                         </div>
-                        <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#a9b8c9]">
-                          <Users size={11} />
-                          <span>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-[#a9b8c9]">
+                          <span className="flex items-center gap-1">
+                            <Users size={11} />
                             {t.wizardsCount
                               .replace('{p}', String(host.players))
                               .replace('{max}', String(host.maxPlayers))
                               .replace('{r}', String(host.roundNumber))}
+                          </span>
+                          <span className="font-mono-num text-[10px] text-[#7dd3fc]/80">
+                            {host.ip}:{host.port}
                           </span>
                         </div>
                       </div>
@@ -300,18 +409,26 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({
 
                 {webRooms.map((room) => {
                   const isFull = room.players >= room.maxPlayers;
+                  const aId = sanitizeArenaId(room.arenaId);
+                  const modeKey: LanMatchMode = room.lanMode === 'teams' ? 'teams' : 'ffa';
                   return (
                     <div
                       key={room.code}
                       className="flex items-center justify-between gap-2 rounded border border-[#d4a459]/25 bg-[#1a1428] px-3.5 py-2.5"
                     >
-                      <div>
-                        <div className="flex items-center gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-mono-num rounded bg-[#2c2144] px-2 py-0.5 text-xs font-bold tracking-widest text-[#f5c778]">
                             {room.code}
                           </span>
-                          <span className="text-sm font-semibold text-white">
+                          <span className="truncate text-sm font-semibold text-white">
                             {room.hostName}
+                          </span>
+                          <span className="rounded bg-[#10263a] px-1.5 py-0.5 text-[10px] font-bold text-[#7dd3fc]">
+                            {modeLabels[modeKey]}
+                          </span>
+                          <span className="rounded bg-[#221a36] px-1.5 py-0.5 text-[10px] text-[#e8d5b7]">
+                            {arenaLabels[aId].name}
                           </span>
                         </div>
                         <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#a99b88]">

@@ -11541,6 +11541,24 @@ var SanctumAudio = class {
 			noise.connect(hp).connect(master);
 			noise.start(now);
 			noise.stop(now + .15);
+		} else if (rune === "umbra") {
+			const osc = ctx.createOscillator();
+			osc.type = "sine";
+			osc.frequency.setValueAtTime(420 + charge * 120, now);
+			osc.frequency.exponentialRampToValueAtTime(76, now + .36);
+			osc.connect(master);
+			osc.start(now);
+			osc.stop(now + .38);
+			const osc2 = ctx.createOscillator();
+			osc2.type = "triangle";
+			osc2.frequency.setValueAtTime(210, now);
+			osc2.frequency.exponentialRampToValueAtTime(340, now + .26);
+			const g2 = ctx.createGain();
+			g2.gain.setValueAtTime(.14, now);
+			g2.gain.exponentialRampToValueAtTime(.001, now + .3);
+			osc2.connect(g2).connect(ctx.destination);
+			osc2.start(now);
+			osc2.stop(now + .32);
 		} else {
 			const osc = ctx.createOscillator();
 			osc.type = "triangle";
@@ -11645,6 +11663,63 @@ var SanctumAudio = class {
 		osc.connect(g);
 		osc.start(now);
 		osc.stop(now + .2);
+	}
+	playPickup() {
+		if (this.muted) return;
+		this.unlock();
+		const ctx = this.ctx;
+		if (!ctx) return;
+		const now = ctx.currentTime;
+		[
+			523.25,
+			659.25,
+			1046.5
+		].forEach((f, idx) => {
+			const osc = ctx.createOscillator();
+			osc.type = "triangle";
+			osc.frequency.setValueAtTime(f, now + idx * .065);
+			const g = ctx.createGain();
+			g.gain.setValueAtTime(.16, now + idx * .065);
+			g.gain.exponentialRampToValueAtTime(.001, now + idx * .065 + .28);
+			osc.connect(g).connect(ctx.destination);
+			osc.start(now + idx * .065);
+			osc.stop(now + idx * .065 + .3);
+		});
+	}
+	playArenaEvent(kind) {
+		if (this.muted) return;
+		this.unlock();
+		const ctx = this.ctx;
+		if (!ctx) return;
+		const now = ctx.currentTime;
+		(kind === "meteor_storm" ? [
+			146.83,
+			220,
+			293.66
+		] : kind === "low_gravity" ? [
+			261.63,
+			392,
+			587.33
+		] : kind === "mana_overcharge" ? [
+			329.63,
+			493.88,
+			659.25
+		] : [
+			110,
+			130.81,
+			164.81
+		]).forEach((freq, idx) => {
+			const osc = ctx.createOscillator();
+			osc.type = idx === 0 ? "sawtooth" : "triangle";
+			osc.frequency.setValueAtTime(freq, now);
+			osc.frequency.exponentialRampToValueAtTime(kind === "low_gravity" ? freq * 1.12 : freq * .96, now + .72);
+			const g = ctx.createGain();
+			g.gain.setValueAtTime(.11, now);
+			g.gain.exponentialRampToValueAtTime(.001, now + .75);
+			osc.connect(g).connect(ctx.destination);
+			osc.start(now);
+			osc.stop(now + .78);
+		});
 	}
 	playHitConfirm(isSelfDamage) {
 		if (this.muted) return;
@@ -11828,6 +11903,10 @@ var CLAW_PLACEMENTS = {
 		opacity: .76
 	}
 };
+function defaultGraphicsPreset() {
+	if (typeof window !== "undefined" && ("ontouchstart" in window || navigator.maxTouchPoints > 0)) return "medium";
+	return "high";
+}
 var DEFAULT_CONTROLS_SETTINGS = {
 	version: 1,
 	placements: clonePlacements(DEFAULT_PLACEMENTS),
@@ -11835,7 +11914,12 @@ var DEFAULT_CONTROLS_SETTINGS = {
 	lookDeadzone: 2,
 	lookSmoothing: .35,
 	hudScale: .88,
-	invertY: false
+	invertY: false,
+	hapticsEnabled: true,
+	gyroEnabled: false,
+	gyroSensitivity: 1,
+	graphicsQuality: defaultGraphicsPreset(),
+	preferredArenaId: "sanctum"
 };
 function clonePlacements(src) {
 	return {
@@ -11859,6 +11943,14 @@ function sanitizePlacement(raw, fallback) {
 		scale: clamp$1(typeof raw?.scale === "number" ? raw.scale : fallback.scale, .6, 1.55),
 		opacity: clamp$1(typeof raw?.opacity === "number" ? raw.opacity : fallback.opacity, .3, 1)
 	};
+}
+function sanitizeGraphicsQuality(raw) {
+	if (raw === "low" || raw === "medium" || raw === "high") return raw;
+	return defaultGraphicsPreset();
+}
+function sanitizeArena(raw) {
+	if (raw === "sanctum" || raw === "foundry" || raw === "glacier") return raw;
+	return "sanctum";
 }
 function loadControlsSettings() {
 	if (typeof window === "undefined") return {
@@ -11888,7 +11980,12 @@ function loadControlsSettings() {
 			lookDeadzone: clamp$1(typeof parsed.lookDeadzone === "number" ? parsed.lookDeadzone : DEFAULT_CONTROLS_SETTINGS.lookDeadzone, 0, 24),
 			lookSmoothing: clamp$1(typeof parsed.lookSmoothing === "number" ? parsed.lookSmoothing : DEFAULT_CONTROLS_SETTINGS.lookSmoothing, 0, 1),
 			hudScale: clamp$1(typeof parsed.hudScale === "number" ? parsed.hudScale : DEFAULT_CONTROLS_SETTINGS.hudScale, .7, 1.2),
-			invertY: Boolean(parsed.invertY)
+			invertY: Boolean(parsed.invertY),
+			hapticsEnabled: typeof parsed.hapticsEnabled === "boolean" ? parsed.hapticsEnabled : true,
+			gyroEnabled: Boolean(parsed.gyroEnabled),
+			gyroSensitivity: clamp$1(typeof parsed.gyroSensitivity === "number" ? parsed.gyroSensitivity : DEFAULT_CONTROLS_SETTINGS.gyroSensitivity, .2, 2.5),
+			graphicsQuality: sanitizeGraphicsQuality(parsed.graphicsQuality),
+			preferredArenaId: sanitizeArena(parsed.preferredArenaId)
 		};
 	} catch {
 		return {
@@ -25101,6 +25198,605 @@ var BufferGeometry = class BufferGeometry extends EventDispatcher {
 		this.dispatchEvent({ type: "dispose" });
 	}
 };
+/**
+* "Interleaved" means that multiple attributes, possibly of different types,
+* (e.g., position, normal, uv, color) are packed into a single array buffer.
+*
+* An introduction into interleaved arrays can be found here: [Interleaved array basics](https://blog.tojicode.com/2011/05/interleaved-array-basics.html)
+*/
+var InterleavedBuffer = class {
+	/**
+	* Constructs a new interleaved buffer.
+	*
+	* @param {TypedArray} array - A typed array with a shared buffer storing attribute data.
+	* @param {number} stride - The number of typed-array elements per vertex.
+	*/
+	constructor(array, stride) {
+		/**
+		* This flag can be used for type testing.
+		*
+		* @type {boolean}
+		* @readonly
+		* @default true
+		*/
+		this.isInterleavedBuffer = true;
+		/**
+		* A typed array with a shared buffer storing attribute data.
+		*
+		* @type {TypedArray}
+		*/
+		this.array = array;
+		/**
+		* The number of typed-array elements per vertex.
+		*
+		* @type {number}
+		*/
+		this.stride = stride;
+		/**
+		* The total number of elements in the array
+		*
+		* @type {number}
+		* @readonly
+		*/
+		this.count = array !== void 0 ? array.length / stride : 0;
+		/**
+		* Defines the intended usage pattern of the data store for optimization purposes.
+		*
+		* Note: After the initial use of a buffer, its usage cannot be changed. Instead,
+		* instantiate a new one and set the desired usage before the next render.
+		*
+		* @type {(StaticDrawUsage|DynamicDrawUsage|StreamDrawUsage|StaticReadUsage|DynamicReadUsage|StreamReadUsage|StaticCopyUsage|DynamicCopyUsage|StreamCopyUsage)}
+		* @default StaticDrawUsage
+		*/
+		this.usage = StaticDrawUsage;
+		/**
+		* This can be used to only update some components of stored vectors (for example, just the
+		* component related to color). Use the `addUpdateRange()` function to add ranges to this array.
+		*
+		* @type {Array<Object>}
+		*/
+		this.updateRanges = [];
+		/**
+		* A version number, incremented every time the `needsUpdate` is set to `true`.
+		*
+		* @type {number}
+		*/
+		this.version = 0;
+		/**
+		* The UUID of the interleaved buffer.
+		*
+		* @type {string}
+		* @readonly
+		*/
+		this.uuid = generateUUID();
+	}
+	/**
+	* A callback function that is executed after the renderer has transferred the attribute array
+	* data to the GPU.
+	*/
+	onUploadCallback() {}
+	/**
+	* Flag to indicate that this attribute has changed and should be re-sent to
+	* the GPU. Set this to `true` when you modify the value of the array.
+	*
+	* @type {number}
+	* @default false
+	* @param {boolean} value
+	*/
+	set needsUpdate(value) {
+		if (value === true) this.version++;
+	}
+	/**
+	* Sets the usage of this interleaved buffer.
+	*
+	* @param {(StaticDrawUsage|DynamicDrawUsage|StreamDrawUsage|StaticReadUsage|DynamicReadUsage|StreamReadUsage|StaticCopyUsage|DynamicCopyUsage|StreamCopyUsage)} value - The usage to set.
+	* @return {InterleavedBuffer} A reference to this interleaved buffer.
+	*/
+	setUsage(value) {
+		this.usage = value;
+		return this;
+	}
+	/**
+	* Adds a range of data in the data array to be updated on the GPU.
+	*
+	* @param {number} start - Position at which to start update.
+	* @param {number} count - The number of components to update.
+	*/
+	addUpdateRange(start, count) {
+		this.updateRanges.push({
+			start,
+			count
+		});
+	}
+	/**
+	* Clears the update ranges.
+	*/
+	clearUpdateRanges() {
+		this.updateRanges.length = 0;
+	}
+	/**
+	* Copies the values of the given interleaved buffer to this instance.
+	*
+	* @param {InterleavedBuffer} source - The interleaved buffer to copy.
+	* @return {InterleavedBuffer} A reference to this instance.
+	*/
+	copy(source) {
+		this.array = new source.array.constructor(source.array);
+		this.count = source.count;
+		this.stride = source.stride;
+		this.usage = source.usage;
+		return this;
+	}
+	/**
+	* Copies a vector from the given interleaved buffer to this one. The start
+	* and destination position in the attribute buffers are represented by the
+	* given indices.
+	*
+	* @param {number} index1 - The destination index into this interleaved buffer.
+	* @param {InterleavedBuffer} interleavedBuffer - The interleaved buffer to copy from.
+	* @param {number} index2 - The source index into the given interleaved buffer.
+	* @return {InterleavedBuffer} A reference to this instance.
+	*/
+	copyAt(index1, interleavedBuffer, index2) {
+		index1 *= this.stride;
+		index2 *= interleavedBuffer.stride;
+		for (let i = 0, l = this.stride; i < l; i++) this.array[index1 + i] = interleavedBuffer.array[index2 + i];
+		return this;
+	}
+	/**
+	* Sets the given array data in the interleaved buffer.
+	*
+	* @param {(TypedArray|Array)} value - The array data to set.
+	* @param {number} [offset=0] - The offset in this interleaved buffer's array.
+	* @return {InterleavedBuffer} A reference to this instance.
+	*/
+	set(value, offset = 0) {
+		this.array.set(value, offset);
+		return this;
+	}
+	/**
+	* Returns a new interleaved buffer with copied values from this instance.
+	*
+	* @param {Object} [data] - An object with shared array buffers that allows to retain shared structures.
+	* @return {InterleavedBuffer} A clone of this instance.
+	*/
+	clone(data) {
+		if (data.arrayBuffers === void 0) data.arrayBuffers = {};
+		const key = getArrayKey(this.array);
+		if (data.arrayBuffers[key] === void 0) data.arrayBuffers[key] = this.array.slice(0).buffer;
+		const array = new this.array.constructor(data.arrayBuffers[key]);
+		const ib = new this.constructor(array, this.stride);
+		ib.setUsage(this.usage);
+		return ib;
+	}
+	/**
+	* Sets the given callback function that is executed after the Renderer has transferred
+	* the array data to the GPU. Can be used to perform clean-up operations after
+	* the upload when data are not needed anymore on the CPU side.
+	*
+	* @param {Function} callback - The `onUpload()` callback.
+	* @return {InterleavedBuffer} A reference to this instance.
+	*/
+	onUpload(callback) {
+		this.onUploadCallback = callback;
+		return this;
+	}
+	/**
+	* Serializes the interleaved buffer into JSON.
+	*
+	* @param {Object} [data] - An optional value holding meta information about the serialization.
+	* @return {Object} A JSON object representing the serialized interleaved buffer.
+	*/
+	toJSON(data) {
+		if (data.arrayBuffers === void 0) data.arrayBuffers = {};
+		const key = getArrayKey(this.array);
+		if (data.arrayBuffers[key] === void 0) data.arrayBuffers[key] = Array.from(new Uint32Array(this.array.slice(0).buffer));
+		const json = {
+			uuid: this.uuid,
+			buffer: key,
+			type: this.array.constructor.name,
+			stride: this.stride
+		};
+		json.usage = this.usage;
+		return json;
+	}
+};
+function getArrayKey(array) {
+	if (array.buffer._uuid === void 0) array.buffer._uuid = generateUUID();
+	if (array.byteOffset === 0 && array.byteLength === array.buffer.byteLength) return array.buffer._uuid;
+	return array.buffer._uuid + ":" + array.byteOffset + ":" + array.byteLength;
+}
+var _vector$8 = /*@__PURE__*/ new Vector3();
+/**
+* An alternative version of a buffer attribute with interleaved data. Interleaved
+* attributes share a common interleaved data storage ({@link InterleavedBuffer}) and refer with
+* different offsets into the buffer.
+*/
+var InterleavedBufferAttribute = class InterleavedBufferAttribute {
+	/**
+	* Constructs a new interleaved buffer attribute.
+	*
+	* @param {InterleavedBuffer} interleavedBuffer - The buffer holding the interleaved data.
+	* @param {number} itemSize - The item size.
+	* @param {number} offset - The attribute offset into the buffer.
+	* @param {boolean} [normalized=false] - Whether the data are normalized or not.
+	*/
+	constructor(interleavedBuffer, itemSize, offset, normalized = false) {
+		/**
+		* This flag can be used for type testing.
+		*
+		* @type {boolean}
+		* @readonly
+		* @default true
+		*/
+		this.isInterleavedBufferAttribute = true;
+		/**
+		* The name of the buffer attribute.
+		*
+		* @type {string}
+		*/
+		this.name = "";
+		/**
+		* The buffer holding the interleaved data.
+		*
+		* @type {InterleavedBuffer}
+		*/
+		this.data = interleavedBuffer;
+		/**
+		* The item size, see {@link BufferAttribute#itemSize}.
+		*
+		* @type {number}
+		*/
+		this.itemSize = itemSize;
+		/**
+		* The attribute offset into the buffer.
+		*
+		* @type {number}
+		*/
+		this.offset = offset;
+		/**
+		* Whether the data are normalized or not, see {@link BufferAttribute#normalized}
+		*
+		* @type {InterleavedBuffer}
+		*/
+		this.normalized = normalized;
+		/**
+		* Cached normalization factor, see {@link MathUtils#getNormalizationScale}.
+		*
+		* @private
+		* @type {number|undefined}
+		*/
+		this._normalizationScale = interleavedBuffer !== void 0 ? getNormalizationScale(interleavedBuffer.array) : void 0;
+	}
+	/**
+	* The item count of this buffer attribute.
+	*
+	* @type {number}
+	* @readonly
+	*/
+	get count() {
+		return this.data.count;
+	}
+	/**
+	* The array holding the interleaved buffer attribute data.
+	*
+	* @type {TypedArray}
+	*/
+	get array() {
+		return this.data.array;
+	}
+	/**
+	* Flag to indicate that this attribute has changed and should be re-sent to
+	* the GPU. Set this to `true` when you modify the value of the array.
+	*
+	* @type {number}
+	* @default false
+	* @param {boolean} value
+	*/
+	set needsUpdate(value) {
+		this.data.needsUpdate = value;
+	}
+	/**
+	* Applies the given 4x4 matrix to the given attribute. Only works with
+	* item size `3`.
+	*
+	* @param {Matrix4} m - The matrix to apply.
+	* @return {InterleavedBufferAttribute} A reference to this instance.
+	*/
+	applyMatrix4(m) {
+		for (let i = 0, l = this.data.count; i < l; i++) {
+			_vector$8.fromBufferAttribute(this, i);
+			_vector$8.applyMatrix4(m);
+			this.setXYZ(i, _vector$8.x, _vector$8.y, _vector$8.z);
+		}
+		return this;
+	}
+	/**
+	* Applies the given 3x3 normal matrix to the given attribute. Only works with
+	* item size `3`.
+	*
+	* @param {Matrix3} m - The normal matrix to apply.
+	* @return {InterleavedBufferAttribute} A reference to this instance.
+	*/
+	applyNormalMatrix(m) {
+		for (let i = 0, l = this.count; i < l; i++) {
+			_vector$8.fromBufferAttribute(this, i);
+			_vector$8.applyNormalMatrix(m);
+			this.setXYZ(i, _vector$8.x, _vector$8.y, _vector$8.z);
+		}
+		return this;
+	}
+	/**
+	* Applies the given 4x4 matrix to the given attribute. Only works with
+	* item size `3` and with direction vectors.
+	*
+	* @param {Matrix4} m - The matrix to apply.
+	* @return {InterleavedBufferAttribute} A reference to this instance.
+	*/
+	transformDirection(m) {
+		for (let i = 0, l = this.count; i < l; i++) {
+			_vector$8.fromBufferAttribute(this, i);
+			_vector$8.transformDirection(m);
+			this.setXYZ(i, _vector$8.x, _vector$8.y, _vector$8.z);
+		}
+		return this;
+	}
+	/**
+	* Returns the given component of the vector at the given index.
+	*
+	* @param {number} index - The index into the buffer attribute.
+	* @param {number} component - The component index.
+	* @return {number} The returned value.
+	*/
+	getComponent(index, component) {
+		let value = this.array[index * this.data.stride + this.offset + component];
+		if (this.normalized) value = this._denormalize(value);
+		return value;
+	}
+	/**
+	* Sets the given value to the given component of the vector at the given index.
+	*
+	* @param {number} index - The index into the buffer attribute.
+	* @param {number} component - The component index.
+	* @param {number} value - The value to set.
+	* @return {InterleavedBufferAttribute} A reference to this instance.
+	*/
+	setComponent(index, component, value) {
+		if (this.normalized) value = this._normalize(value);
+		this.data.array[index * this.data.stride + this.offset + component] = value;
+		return this;
+	}
+	/**
+	* Sets the x component of the vector at the given index.
+	*
+	* @param {number} index - The index into the buffer attribute.
+	* @param {number} x - The value to set.
+	* @return {InterleavedBufferAttribute} A reference to this instance.
+	*/
+	setX(index, x) {
+		if (this.normalized) x = this._normalize(x);
+		this.data.array[index * this.data.stride + this.offset] = x;
+		return this;
+	}
+	/**
+	* Sets the y component of the vector at the given index.
+	*
+	* @param {number} index - The index into the buffer attribute.
+	* @param {number} y - The value to set.
+	* @return {InterleavedBufferAttribute} A reference to this instance.
+	*/
+	setY(index, y) {
+		if (this.normalized) y = this._normalize(y);
+		this.data.array[index * this.data.stride + this.offset + 1] = y;
+		return this;
+	}
+	/**
+	* Sets the z component of the vector at the given index.
+	*
+	* @param {number} index - The index into the buffer attribute.
+	* @param {number} z - The value to set.
+	* @return {InterleavedBufferAttribute} A reference to this instance.
+	*/
+	setZ(index, z) {
+		if (this.normalized) z = this._normalize(z);
+		this.data.array[index * this.data.stride + this.offset + 2] = z;
+		return this;
+	}
+	/**
+	* Sets the w component of the vector at the given index.
+	*
+	* @param {number} index - The index into the buffer attribute.
+	* @param {number} w - The value to set.
+	* @return {InterleavedBufferAttribute} A reference to this instance.
+	*/
+	setW(index, w) {
+		if (this.normalized) w = this._normalize(w);
+		this.data.array[index * this.data.stride + this.offset + 3] = w;
+		return this;
+	}
+	/**
+	* Returns the x component of the vector at the given index.
+	*
+	* @param {number} index - The index into the buffer attribute.
+	* @return {number} The x component.
+	*/
+	getX(index) {
+		let x = this.data.array[index * this.data.stride + this.offset];
+		if (this.normalized) x = this._denormalize(x);
+		return x;
+	}
+	/**
+	* Returns the y component of the vector at the given index.
+	*
+	* @param {number} index - The index into the buffer attribute.
+	* @return {number} The y component.
+	*/
+	getY(index) {
+		let y = this.data.array[index * this.data.stride + this.offset + 1];
+		if (this.normalized) y = this._denormalize(y);
+		return y;
+	}
+	/**
+	* Returns the z component of the vector at the given index.
+	*
+	* @param {number} index - The index into the buffer attribute.
+	* @return {number} The z component.
+	*/
+	getZ(index) {
+		let z = this.data.array[index * this.data.stride + this.offset + 2];
+		if (this.normalized) z = this._denormalize(z);
+		return z;
+	}
+	/**
+	* Returns the w component of the vector at the given index.
+	*
+	* @param {number} index - The index into the buffer attribute.
+	* @return {number} The w component.
+	*/
+	getW(index) {
+		let w = this.data.array[index * this.data.stride + this.offset + 3];
+		if (this.normalized) w = this._denormalize(w);
+		return w;
+	}
+	/**
+	* Sets the x and y component of the vector at the given index.
+	*
+	* @param {number} index - The index into the buffer attribute.
+	* @param {number} x - The value for the x component to set.
+	* @param {number} y - The value for the y component to set.
+	* @return {InterleavedBufferAttribute} A reference to this instance.
+	*/
+	setXY(index, x, y) {
+		index = index * this.data.stride + this.offset;
+		if (this.normalized) {
+			x = this._normalize(x);
+			y = this._normalize(y);
+		}
+		this.data.array[index + 0] = x;
+		this.data.array[index + 1] = y;
+		return this;
+	}
+	/**
+	* Sets the x, y and z component of the vector at the given index.
+	*
+	* @param {number} index - The index into the buffer attribute.
+	* @param {number} x - The value for the x component to set.
+	* @param {number} y - The value for the y component to set.
+	* @param {number} z - The value for the z component to set.
+	* @return {InterleavedBufferAttribute} A reference to this instance.
+	*/
+	setXYZ(index, x, y, z) {
+		index = index * this.data.stride + this.offset;
+		if (this.normalized) {
+			x = this._normalize(x);
+			y = this._normalize(y);
+			z = this._normalize(z);
+		}
+		this.data.array[index + 0] = x;
+		this.data.array[index + 1] = y;
+		this.data.array[index + 2] = z;
+		return this;
+	}
+	/**
+	* Sets the x, y, z and w component of the vector at the given index.
+	*
+	* @param {number} index - The index into the buffer attribute.
+	* @param {number} x - The value for the x component to set.
+	* @param {number} y - The value for the y component to set.
+	* @param {number} z - The value for the z component to set.
+	* @param {number} w - The value for the w component to set.
+	* @return {InterleavedBufferAttribute} A reference to this instance.
+	*/
+	setXYZW(index, x, y, z, w) {
+		index = index * this.data.stride + this.offset;
+		if (this.normalized) {
+			x = this._normalize(x);
+			y = this._normalize(y);
+			z = this._normalize(z);
+			w = this._normalize(w);
+		}
+		this.data.array[index + 0] = x;
+		this.data.array[index + 1] = y;
+		this.data.array[index + 2] = z;
+		this.data.array[index + 3] = w;
+		return this;
+	}
+	/**
+	* Returns a new buffer attribute with copied values from this instance.
+	*
+	* If no parameter is provided, cloning an interleaved buffer attribute will de-interleave buffer data.
+	*
+	* @param {Object} [data] - An object with interleaved buffers that allows to retain the interleaved property.
+	* @return {BufferAttribute|InterleavedBufferAttribute} A clone of this instance.
+	*/
+	clone(data) {
+		if (data === void 0) {
+			log("InterleavedBufferAttribute.clone(): Cloning an interleaved buffer attribute will de-interleave buffer data.");
+			const array = [];
+			for (let i = 0; i < this.count; i++) {
+				const index = i * this.data.stride + this.offset;
+				for (let j = 0; j < this.itemSize; j++) array.push(this.data.array[index + j]);
+			}
+			return new BufferAttribute(new this.array.constructor(array), this.itemSize, this.normalized);
+		} else {
+			if (data.interleavedBuffers === void 0) data.interleavedBuffers = {};
+			if (data.interleavedBuffers[this.data.uuid] === void 0) data.interleavedBuffers[this.data.uuid] = this.data.clone(data);
+			return new InterleavedBufferAttribute(data.interleavedBuffers[this.data.uuid], this.itemSize, this.offset, this.normalized);
+		}
+	}
+	/**
+	* Serializes the buffer attribute into JSON.
+	*
+	* If no parameter is provided, cloning an interleaved buffer attribute will de-interleave buffer data.
+	*
+	* @param {Object} [data] - An optional value holding meta information about the serialization.
+	* @return {Object} A JSON object representing the serialized buffer attribute.
+	*/
+	toJSON(data) {
+		if (data === void 0) {
+			log("InterleavedBufferAttribute.toJSON(): Serializing an interleaved buffer attribute will de-interleave buffer data.");
+			const array = [];
+			for (let i = 0; i < this.count; i++) {
+				const index = i * this.data.stride + this.offset;
+				for (let j = 0; j < this.itemSize; j++) array.push(this.data.array[index + j]);
+			}
+			return {
+				itemSize: this.itemSize,
+				type: this.array.constructor.name,
+				array,
+				normalized: this.normalized
+			};
+		} else {
+			if (data.interleavedBuffers === void 0) data.interleavedBuffers = {};
+			if (data.interleavedBuffers[this.data.uuid] === void 0) data.interleavedBuffers[this.data.uuid] = this.data.toJSON(data);
+			return {
+				isInterleavedBufferAttribute: true,
+				itemSize: this.itemSize,
+				data: this.data.uuid,
+				offset: this.offset,
+				normalized: this.normalized
+			};
+		}
+	}
+	/**
+	* Denormalizes the value using cached normalization factor.
+	*
+	* @private
+	*/
+	_denormalize(value) {
+		const scale = this._normalizationScale;
+		return scale !== void 0 ? Math.max(value / scale, -1) : denormalize(value, this.data.array);
+	}
+	/**
+	* Normalizes the value using cached normalization factor.
+	*
+	* @private
+	*/
+	_normalize(value) {
+		const scale = this._normalizationScale;
+		return scale !== void 0 ? Math.round(value * scale) : normalize(value, this.data.array);
+	}
+};
 var _vector1 = /*@__PURE__*/ new Vector3();
 var _vector2 = /*@__PURE__*/ new Vector3();
 var _normalMatrix = /*@__PURE__*/ new Matrix3();
@@ -26300,6 +26996,307 @@ var Material = class extends EventDispatcher {
 		if (value === true) this.version++;
 	}
 };
+/**
+* A material for rendering instances of {@link Sprite}.
+*
+* ```js
+* const map = new THREE.TextureLoader().load( 'textures/sprite.png' );
+* const material = new THREE.SpriteMaterial( { map: map, color: 0xffffff } );
+*
+* const sprite = new THREE.Sprite( material );
+* sprite.scale.set(200, 200, 1)
+* scene.add( sprite );
+* ```
+*
+* @augments Material
+*/
+var SpriteMaterial = class extends Material {
+	/**
+	* Constructs a new sprite material.
+	*
+	* @param {Object} [parameters] - An object with one or more properties
+	* defining the material's appearance. Any property of the material
+	* (including any property from inherited materials) can be passed
+	* in here. Color values can be passed any type of value accepted
+	* by {@link Color#set}.
+	*/
+	constructor(parameters) {
+		super();
+		/**
+		* This flag can be used for type testing.
+		*
+		* @type {boolean}
+		* @readonly
+		* @default true
+		*/
+		this.isSpriteMaterial = true;
+		this.type = "SpriteMaterial";
+		/**
+		* Color of the material.
+		*
+		* @type {Color}
+		* @default (1,1,1)
+		*/
+		this.color = new Color(16777215);
+		/**
+		* The color map. May optionally include an alpha channel, typically combined
+		* with {@link Material#transparent} or {@link Material#alphaTest}. The texture map
+		* color is modulated by the diffuse `color`.
+		*
+		* `map` represents color data, and the texture must be assigned a
+		* {@link Texture#colorSpace}. Most `map` textures set
+		* `texture.colorSpace = SRGBColorSpace`.
+		*
+		* @type {?Texture}
+		* @default null
+		*/
+		this.map = null;
+		/**
+		* The alpha map is a grayscale texture that controls the opacity across the
+		* surface (black: fully transparent; white: fully opaque).
+		*
+		* Only the color of the texture is used, ignoring the alpha channel if one
+		* exists. For RGB and RGBA textures, the renderer will use the green channel
+		* when sampling this texture due to the extra bit of precision provided for
+		* green in DXT-compressed and uncompressed RGB 565 formats. Luminance-only and
+		* luminance/alpha textures will also still work as expected.
+		*
+		* `alphaMap` represents non-color data. Any texture assigned must have
+		* `texture.colorSpace = NoColorSpace` (default).
+		*
+		* @type {?Texture}
+		* @default null
+		*/
+		this.alphaMap = null;
+		/**
+		* The rotation of the sprite in radians.
+		*
+		* @type {number}
+		* @default 0
+		*/
+		this.rotation = 0;
+		/**
+		* Specifies whether size of the sprite is attenuated by the camera depth (perspective camera only).
+		*
+		* @type {boolean}
+		* @default true
+		*/
+		this.sizeAttenuation = true;
+		/**
+		* Overwritten since sprite materials are transparent
+		* by default.
+		*
+		* @type {boolean}
+		* @default true
+		*/
+		this.transparent = true;
+		/**
+		* Whether the material is affected by fog or not.
+		*
+		* @type {boolean}
+		* @default true
+		*/
+		this.fog = true;
+		this.setValues(parameters);
+	}
+	copy(source) {
+		super.copy(source);
+		this.color.copy(source.color);
+		this.map = source.map;
+		this.alphaMap = source.alphaMap;
+		this.rotation = source.rotation;
+		this.sizeAttenuation = source.sizeAttenuation;
+		this.fog = source.fog;
+		return this;
+	}
+};
+var _geometry;
+var _intersectPoint = /*@__PURE__*/ new Vector3();
+var _worldScale = /*@__PURE__*/ new Vector3();
+var _mvPosition = /*@__PURE__*/ new Vector3();
+var _alignedPosition = /*@__PURE__*/ new Vector2();
+var _rotatedPosition = /*@__PURE__*/ new Vector2();
+var _viewWorldMatrix = /*@__PURE__*/ new Matrix4();
+var _vA$1 = /*@__PURE__*/ new Vector3();
+var _vB$1 = /*@__PURE__*/ new Vector3();
+var _vC$1 = /*@__PURE__*/ new Vector3();
+var _uvA = /*@__PURE__*/ new Vector2();
+var _uvB = /*@__PURE__*/ new Vector2();
+var _uvC = /*@__PURE__*/ new Vector2();
+/**
+* A sprite is a plane that always faces towards the camera, generally with a
+* partially transparent texture applied.
+*
+* Sprites do not cast shadows, setting {@link Object3D#castShadow} to `true` will
+* have no effect.
+*
+* ```js
+* const map = new THREE.TextureLoader().load( 'sprite.png' );
+* const material = new THREE.SpriteMaterial( { map: map } );
+*
+* const sprite = new THREE.Sprite( material );
+* scene.add( sprite );
+* ```
+*
+* @augments Object3D
+*/
+var Sprite = class extends Object3D {
+	/**
+	* Constructs a new sprite.
+	*
+	* @param {(SpriteMaterial|SpriteNodeMaterial)} [material] - The sprite material.
+	*/
+	constructor(material = new SpriteMaterial()) {
+		super();
+		/**
+		* This flag can be used for type testing.
+		*
+		* @type {boolean}
+		* @readonly
+		* @default true
+		*/
+		this.isSprite = true;
+		this.type = "Sprite";
+		if (_geometry === void 0) {
+			_geometry = new BufferGeometry();
+			const interleavedBuffer = new InterleavedBuffer(new Float32Array([
+				-.5,
+				-.5,
+				0,
+				0,
+				0,
+				.5,
+				-.5,
+				0,
+				1,
+				0,
+				.5,
+				.5,
+				0,
+				1,
+				1,
+				-.5,
+				.5,
+				0,
+				0,
+				1
+			]), 5);
+			_geometry.setIndex([
+				0,
+				1,
+				2,
+				0,
+				2,
+				3
+			]);
+			_geometry.setAttribute("position", new InterleavedBufferAttribute(interleavedBuffer, 3, 0, false));
+			_geometry.setAttribute("uv", new InterleavedBufferAttribute(interleavedBuffer, 2, 3, false));
+		}
+		/**
+		* The sprite geometry.
+		*
+		* @type {BufferGeometry}
+		*/
+		this.geometry = _geometry;
+		/**
+		* The sprite material.
+		*
+		* @type {(SpriteMaterial|SpriteNodeMaterial)}
+		*/
+		this.material = material;
+		/**
+		* The sprite's anchor point, and the point around which the sprite rotates.
+		* A value of `(0.5, 0.5)` corresponds to the midpoint of the sprite. A value
+		* of `(0, 0)` corresponds to the lower left corner of the sprite.
+		*
+		* @type {Vector2}
+		* @default (0.5,0.5)
+		*/
+		this.center = new Vector2(.5, .5);
+		/**
+		* The number of instances of this sprite.
+		* Can only be used with {@link WebGPURenderer}.
+		*
+		* @type {number}
+		* @default 1
+		*/
+		this.count = 1;
+	}
+	/**
+	* Returns `true` if this sprite intersects the given frustum.
+	*
+	* @param {Frustum|FrustumArray} frustum - The frustum to test.
+	* @return {boolean} Whether this sprite intersects the given frustum or not.
+	*/
+	intersectsFrustum(frustum) {
+		return frustum.intersectsSprite(this);
+	}
+	/**
+	* Computes intersection points between a casted ray and this sprite.
+	*
+	* @param {Raycaster} raycaster - The raycaster.
+	* @param {Array<Object>} intersects - The target array that holds the intersection points.
+	*/
+	raycast(raycaster, intersects) {
+		if (raycaster.camera === null) error("Sprite: \"Raycaster.camera\" needs to be set in order to raycast against sprites.");
+		_worldScale.setFromMatrixScale(this.matrixWorld);
+		_viewWorldMatrix.copy(raycaster.camera.matrixWorld);
+		this.modelViewMatrix.multiplyMatrices(raycaster.camera.matrixWorldInverse, this.matrixWorld);
+		_mvPosition.setFromMatrixPosition(this.modelViewMatrix);
+		if (raycaster.camera.isPerspectiveCamera && this.material.sizeAttenuation === false) _worldScale.multiplyScalar(-_mvPosition.z);
+		const rotation = this.material.rotation;
+		let sin, cos;
+		if (rotation !== 0) {
+			cos = Math.cos(rotation);
+			sin = Math.sin(rotation);
+		}
+		const center = this.center;
+		transformVertex(_vA$1.set(-.5, -.5, 0), _mvPosition, center, _worldScale, sin, cos);
+		transformVertex(_vB$1.set(.5, -.5, 0), _mvPosition, center, _worldScale, sin, cos);
+		transformVertex(_vC$1.set(.5, .5, 0), _mvPosition, center, _worldScale, sin, cos);
+		_uvA.set(0, 0);
+		_uvB.set(1, 0);
+		_uvC.set(1, 1);
+		let intersect = raycaster.ray.intersectTriangle(_vA$1, _vB$1, _vC$1, false, _intersectPoint);
+		if (intersect === null) {
+			transformVertex(_vB$1.set(-.5, .5, 0), _mvPosition, center, _worldScale, sin, cos);
+			_uvB.set(0, 1);
+			intersect = raycaster.ray.intersectTriangle(_vA$1, _vC$1, _vB$1, false, _intersectPoint);
+			if (intersect === null) return;
+		}
+		const distance = raycaster.ray.origin.distanceTo(_intersectPoint);
+		if (distance < raycaster.near || distance > raycaster.far) return;
+		intersects.push({
+			distance,
+			point: _intersectPoint.clone(),
+			uv: Triangle.getInterpolation(_intersectPoint, _vA$1, _vB$1, _vC$1, _uvA, _uvB, _uvC, new Vector2()),
+			face: null,
+			object: this
+		});
+	}
+	copy(source, recursive) {
+		super.copy(source, recursive);
+		if (source.center !== void 0) this.center.copy(source.center);
+		this.material = source.material;
+		return this;
+	}
+	toJSON(meta) {
+		const data = super.toJSON(meta);
+		data.object.center = this.center.toArray();
+		return data;
+	}
+};
+function transformVertex(vertexPosition, mvPosition, center, scale, sin, cos) {
+	_alignedPosition.subVectors(vertexPosition, center).addScalar(.5).multiply(scale);
+	if (sin !== void 0) {
+		_rotatedPosition.x = cos * _alignedPosition.x - sin * _alignedPosition.y;
+		_rotatedPosition.y = sin * _alignedPosition.x + cos * _alignedPosition.y;
+	} else _rotatedPosition.copy(_alignedPosition);
+	vertexPosition.copy(mvPosition);
+	vertexPosition.x += _rotatedPosition.x;
+	vertexPosition.y += _rotatedPosition.y;
+	vertexPosition.applyMatrix4(_viewWorldMatrix);
+}
 var _vector$7 = /*@__PURE__*/ new Vector3();
 var _segCenter = /*@__PURE__*/ new Vector3();
 var _segDir = /*@__PURE__*/ new Vector3();
@@ -49017,12 +50014,115 @@ function createAreaLightMaterial(intensity) {
 var ARENA_RADIUS = 25.5;
 var INNER_DAIS_RADIUS = 8.5;
 var OUTER_RING_INNER = 17.5;
+var ARENA_ORDER = [
+	"sanctum",
+	"foundry",
+	"glacier"
+];
+var ARENA_THEMES = {
+	sanctum: {
+		id: "sanctum",
+		accentHex: "#e4b464",
+		skyHex: 1906731,
+		fogHex: 1906731,
+		fogDensity: .0115,
+		hemiSky: 10204392,
+		hemiGround: 6045230,
+		sunColor: 16764820,
+		sunIntensity: 2.25,
+		rimColor: 8162559,
+		rimIntensity: .85,
+		floorTint: 16777215,
+		stoneTint: 11903892,
+		bastionTint: 13802580,
+		obeliskTint: 10086911,
+		obeliskEmissive: 1797288,
+		brazierEmissive: 16734751,
+		abyssColor: 2235184,
+		runeRingEmissive: 14256683
+	},
+	foundry: {
+		id: "foundry",
+		accentHex: "#f97316",
+		skyHex: 1773072,
+		fogHex: 2363666,
+		fogDensity: .0132,
+		hemiSky: 16751202,
+		hemiGround: 6035468,
+		sunColor: 16747335,
+		sunIntensity: 2.1,
+		rimColor: 16729368,
+		rimIntensity: 1.15,
+		floorTint: 8021344,
+		stoneTint: 6378064,
+		bastionTint: 12738859,
+		obeliskTint: 16762997,
+		obeliskEmissive: 15357964,
+		brazierEmissive: 16727296,
+		abyssColor: 4526343,
+		runeRingEmissive: 16733460
+	},
+	glacier: {
+		id: "glacier",
+		accentHex: "#38bdf8",
+		skyHex: 858925,
+		fogHex: 1057336,
+		fogDensity: .0108,
+		hemiSky: 12248829,
+		hemiGround: 2507102,
+		sunColor: 14218239,
+		sunIntensity: 2.2,
+		rimColor: 8490232,
+		rimIntensity: 1.05,
+		floorTint: 12573938,
+		stoneTint: 11457772,
+		bastionTint: 8246268,
+		obeliskTint: 12891645,
+		obeliskEmissive: 6514417,
+		brazierEmissive: 3718648,
+		abyssColor: 662576,
+		runeRingEmissive: 3718648
+	}
+};
+function sanitizeArenaId(raw) {
+	if (raw === "foundry" || raw === "glacier" || raw === "sanctum") return raw;
+	return "sanctum";
+}
 /**
-* Deterministic ground elevation for the hexagonal sky-sanctum terrace.
-* Keeps every prop, pillar, wizard, and player grounded with zero floating.
+* Deterministic ground elevation per arena.
+* Keeps every prop, pillar, relic pad, wizard, and player grounded with zero floating.
 */
-function groundHeightAt(x, z) {
+function groundHeightAt(x, z, arenaId = "sanctum") {
 	const dist = Math.hypot(x, z);
+	if (arenaId === "foundry") {
+		if (dist < 6.4) return .65;
+		if (dist < 7.8) {
+			const t = (dist - 6.4) / 1.4;
+			return .65 * (1 - t * t * (3 - 2 * t)) + .22 * (t * t * (3 - 2 * t));
+		}
+		if (dist > 17.8) return .72;
+		if (dist > 16.4) {
+			const t = (dist - 16.4) / 1.4;
+			return .22 + .5 * (t * t * (3 - 2 * t));
+		}
+		if (Math.abs(x) < 3.4 || Math.abs(z) < 3.4) return .24;
+		return 0;
+	}
+	if (arenaId === "glacier") {
+		if (dist < 8.4) return .18;
+		if (Math.abs(x) > 11.2 && Math.abs(x) < 17.6 && Math.abs(z) < 10.2) {
+			const edgeX = Math.min(Math.abs(x) - 11.2, 17.6 - Math.abs(x));
+			const edgeZ = 10.2 - Math.abs(z);
+			const blend = Math.max(0, Math.min(1, Math.min(edgeX, edgeZ) / 1.4));
+			return .78 * (blend * blend * (3 - 2 * blend));
+		}
+		if (dist > 18.2) return .44;
+		if (dist > 16.8) {
+			const t = (dist - 16.8) / 1.4;
+			return .44 * (t * t * (3 - 2 * t));
+		}
+		return 0;
+	}
 	if (dist < 7.7) return .32;
 	if (dist < 9.1) {
 		const t = (dist - 7.7) / 1.4;
@@ -49035,28 +50135,366 @@ function groundHeightAt(x, z) {
 	}
 	return 0;
 }
-var SPAWN_POINTS = [{
-	x: 0,
-	z: 18.5,
-	yaw: 0
-}, {
-	x: 0,
-	z: -18.5,
-	yaw: Math.PI
-}];
 /**
-* Generates the initial set of destructible architectural blocks in the arena.
-* Pillars stack 3 breakable drums vertically; cover walls stack 2 blocks;
-* 4 mana obelisks stand at diagonal flanks; 2 central low parapets frame the dais.
+* 4 symmetrical spawn points supporting 1v1, 3P/4P FFA, and 2v2 Teams.
+* Slot 0 & 2 = Team 0 (South & West), Slot 1 & 3 = Team 1 (North & East)
 */
-function createInitialArenaBlocks() {
+var SPAWN_POINTS = [
+	{
+		x: 0,
+		z: 18.8,
+		yaw: 0
+	},
+	{
+		x: 0,
+		z: -18.8,
+		yaw: Math.PI
+	},
+	{
+		x: -18.8,
+		z: 0,
+		yaw: -Math.PI / 2
+	},
+	{
+		x: 18.8,
+		z: 0,
+		yaw: Math.PI / 2
+	}
+];
+function getArenaRelicPads(arenaId) {
+	if (arenaId === "foundry") return [
+		{
+			x: 0,
+			z: 0
+		},
+		{
+			x: -11.5,
+			z: -11.5
+		},
+		{
+			x: 11.5,
+			z: 11.5
+		},
+		{
+			x: -11.5,
+			z: 11.5
+		}
+	];
+	if (arenaId === "glacier") return [
+		{
+			x: 0,
+			z: 0
+		},
+		{
+			x: -14.2,
+			z: 0
+		},
+		{
+			x: 14.2,
+			z: 0
+		},
+		{
+			x: 0,
+			z: 11.5
+		}
+	];
+	return [
+		{
+			x: 0,
+			z: 0
+		},
+		{
+			x: -9.4,
+			z: 0
+		},
+		{
+			x: 9.4,
+			z: 0
+		},
+		{
+			x: 0,
+			z: -10.5
+		}
+	];
+}
+/**
+* Generates the initial set of destructible architectural blocks for the chosen arena.
+*/
+function createInitialArenaBlocks(arenaId = "sanctum") {
 	const blocks = [];
+	if (arenaId === "foundry") {
+		[
+			[-9.5, 9.5],
+			[9.5, 9.5],
+			[-9.5, -9.5],
+			[9.5, -9.5]
+		].forEach(([px, pz], i) => {
+			const baseY = groundHeightAt(px, pz, arenaId);
+			const segH = 2.05;
+			for (let s = 0; s < 3; s++) blocks.push({
+				id: `f-pillar-${i}-${s}`,
+				kind: "pillar",
+				x: px,
+				y: baseY + s * segH,
+				z: pz,
+				width: 2.1,
+				height: segH,
+				depth: 2.1,
+				rotY: Math.PI / 4,
+				maxHp: 105,
+				hp: 105,
+				destroyed: false
+			});
+		});
+		[
+			{
+				x: -4.2,
+				z: 13,
+				rotY: .15
+			},
+			{
+				x: 4.2,
+				z: 13,
+				rotY: -.15
+			},
+			{
+				x: -4.2,
+				z: -13,
+				rotY: -.15
+			},
+			{
+				x: 4.2,
+				z: -13,
+				rotY: .15
+			},
+			{
+				x: -13,
+				z: 4.2,
+				rotY: Math.PI / 2 - .15
+			},
+			{
+				x: -13,
+				z: -4.2,
+				rotY: Math.PI / 2 + .15
+			},
+			{
+				x: 13,
+				z: 4.2,
+				rotY: Math.PI / 2 + .15
+			},
+			{
+				x: 13,
+				z: -4.2,
+				rotY: Math.PI / 2 - .15
+			}
+		].forEach((wc, idx) => {
+			const baseY = groundHeightAt(wc.x, wc.z, arenaId);
+			for (let s = 0; s < 2; s++) blocks.push({
+				id: `f-wall-${idx}-${s}`,
+				kind: "wall",
+				x: wc.x,
+				y: baseY + s * 1.45,
+				z: wc.z,
+				width: 3.1,
+				height: 1.45,
+				depth: 1.05,
+				rotY: wc.rotY,
+				maxHp: 85,
+				hp: 85,
+				destroyed: false
+			});
+		});
+		[
+			[-15.2, 10.8],
+			[15.2, 10.8],
+			[-15.2, -10.8],
+			[15.2, -10.8]
+		].forEach(([ox, oz], idx) => {
+			const baseY = groundHeightAt(ox, oz, arenaId);
+			blocks.push({
+				id: `f-obelisk-${idx}`,
+				kind: "obelisk",
+				x: ox,
+				y: baseY,
+				z: oz,
+				width: 1.5,
+				height: 3.9,
+				depth: 1.5,
+				rotY: Math.PI / 4,
+				maxHp: 70,
+				hp: 70,
+				destroyed: false
+			});
+		});
+		[
+			{
+				x: 0,
+				z: 5.2,
+				rotY: 0
+			},
+			{
+				x: 0,
+				z: -5.2,
+				rotY: 0
+			},
+			{
+				x: 5.2,
+				z: 0,
+				rotY: Math.PI / 2
+			},
+			{
+				x: -5.2,
+				z: 0,
+				rotY: Math.PI / 2
+			}
+		].forEach((pc, idx) => {
+			const baseY = groundHeightAt(pc.x, pc.z, arenaId);
+			blocks.push({
+				id: `f-parapet-${idx}`,
+				kind: "parapet",
+				x: pc.x,
+				y: baseY,
+				z: pc.z,
+				width: 3.4,
+				height: 1.3,
+				depth: .95,
+				rotY: pc.rotY,
+				maxHp: 90,
+				hp: 90,
+				destroyed: false
+			});
+		});
+		return blocks;
+	}
+	if (arenaId === "glacier") {
+		const ringR = 10.4;
+		for (let i = 0; i < 8; i++) {
+			const angle = i * Math.PI / 4 + Math.PI / 8;
+			const px = Math.cos(angle) * ringR;
+			const pz = Math.sin(angle) * ringR;
+			const baseY = groundHeightAt(px, pz, arenaId);
+			const segH = 2.15;
+			for (let s = 0; s < 2; s++) blocks.push({
+				id: `g-pillar-${i}-${s}`,
+				kind: "pillar",
+				x: px,
+				y: baseY + s * segH,
+				z: pz,
+				width: 1.65,
+				height: segH,
+				depth: 1.65,
+				rotY: angle,
+				maxHp: 72,
+				hp: 72,
+				destroyed: false
+			});
+		}
+		[
+			{
+				x: -13.8,
+				z: 5.8,
+				rotY: Math.PI / 2 - .2
+			},
+			{
+				x: -13.8,
+				z: -5.8,
+				rotY: Math.PI / 2 + .2
+			},
+			{
+				x: 13.8,
+				z: 5.8,
+				rotY: Math.PI / 2 + .2
+			},
+			{
+				x: 13.8,
+				z: -5.8,
+				rotY: Math.PI / 2 - .2
+			}
+		].forEach((wc, idx) => {
+			const baseY = groundHeightAt(wc.x, wc.z, arenaId);
+			for (let s = 0; s < 2; s++) blocks.push({
+				id: `g-wall-${idx}-${s}`,
+				kind: "wall",
+				x: wc.x,
+				y: baseY + s * 1.4,
+				z: wc.z,
+				width: 3.6,
+				height: 1.4,
+				depth: .9,
+				rotY: wc.rotY,
+				maxHp: 68,
+				hp: 68,
+				destroyed: false
+			});
+		});
+		[
+			[-11.8, 13.2],
+			[11.8, 13.2],
+			[-11.8, -13.2],
+			[11.8, -13.2]
+		].forEach(([ox, oz], idx) => {
+			const baseY = groundHeightAt(ox, oz, arenaId);
+			blocks.push({
+				id: `g-obelisk-${idx}`,
+				kind: "obelisk",
+				x: ox,
+				y: baseY,
+				z: oz,
+				width: 1.45,
+				height: 4.1,
+				depth: 1.45,
+				rotY: Math.PI / 4,
+				maxHp: 60,
+				hp: 60,
+				destroyed: false
+			});
+		});
+		[
+			{
+				x: -4.4,
+				z: 4.4,
+				rotY: -Math.PI / 4
+			},
+			{
+				x: 4.4,
+				z: 4.4,
+				rotY: Math.PI / 4
+			},
+			{
+				x: -4.4,
+				z: -4.4,
+				rotY: Math.PI / 4
+			},
+			{
+				x: 4.4,
+				z: -4.4,
+				rotY: -Math.PI / 4
+			}
+		].forEach((pc, idx) => {
+			const baseY = groundHeightAt(pc.x, pc.z, arenaId);
+			blocks.push({
+				id: `g-parapet-${idx}`,
+				kind: "parapet",
+				x: pc.x,
+				y: baseY,
+				z: pc.z,
+				width: 3.2,
+				height: 1.3,
+				depth: .85,
+				rotY: pc.rotY,
+				maxHp: 70,
+				hp: 70,
+				destroyed: false
+			});
+		});
+		return blocks;
+	}
 	const pillarRingRadius = 11.8;
 	for (let i = 0; i < 6; i++) {
 		const angle = i * Math.PI / 3 + Math.PI / 6;
 		const px = Math.cos(angle) * pillarRingRadius;
 		const pz = Math.sin(angle) * pillarRingRadius;
-		const baseY = groundHeightAt(px, pz);
+		const baseY = groundHeightAt(px, pz, arenaId);
 		const segH = 1.9;
 		for (let s = 0; s < 3; s++) blocks.push({
 			id: `pillar-${i}-${s}`,
@@ -49105,7 +50543,7 @@ function createInitialArenaBlocks() {
 			rotY: Math.PI / 2
 		}
 	].forEach((wc, idx) => {
-		const baseY = groundHeightAt(wc.x, wc.z);
+		const baseY = groundHeightAt(wc.x, wc.z, arenaId);
 		for (let s = 0; s < 2; s++) blocks.push({
 			id: `wall-${idx}-${s}`,
 			kind: "wall",
@@ -49139,7 +50577,7 @@ function createInitialArenaBlocks() {
 			z: -9
 		}
 	].forEach((oc, idx) => {
-		const baseY = groundHeightAt(oc.x, oc.z);
+		const baseY = groundHeightAt(oc.x, oc.z, arenaId);
 		blocks.push({
 			id: `obelisk-${idx}`,
 			kind: "obelisk",
@@ -49164,7 +50602,7 @@ function createInitialArenaBlocks() {
 		z: -5.4,
 		rotY: 0
 	}].forEach((pc, idx) => {
-		const baseY = groundHeightAt(pc.x, pc.z);
+		const baseY = groundHeightAt(pc.x, pc.z, arenaId);
 		blocks.push({
 			id: `parapet-${idx}`,
 			kind: "parapet",
@@ -49182,827 +50620,6 @@ function createInitialArenaBlocks() {
 	});
 	return blocks;
 }
-// src/game/models.ts
-/**
-* Builds the floating hexagonal Sky-Sanctum arena + natural cliff/ruin horizon perimeter.
-*/
-function buildSanctumEnvironment(textures, isSoftwareGl) {
-	const group = new Group();
-	const braziers = [];
-	const floaters = [];
-	const floorMat = new MeshStandardMaterial({
-		map: textures.floorAlbedo,
-		bumpMap: textures.floorBump,
-		bumpScale: .08,
-		roughness: .78,
-		metalness: .14
-	});
-	const trimBrassMat = new MeshStandardMaterial({
-		color: 13935705,
-		roughness: .24,
-		metalness: .88
-	});
-	const obsidianMat = new MeshStandardMaterial({
-		color: 1972775,
-		roughness: .42,
-		metalness: .35
-	});
-	const basaltMat = new MeshStandardMaterial({
-		color: 2827571,
-		map: textures.stoneAlbedo,
-		roughness: .92,
-		metalness: .06
-	});
-	const sandstoneMat = new MeshStandardMaterial({
-		map: textures.stoneAlbedo,
-		bumpMap: textures.stoneBump,
-		bumpScale: .12,
-		color: 12034962,
-		roughness: .86,
-		metalness: .05
-	});
-	const mainSlab = new Mesh(new CylinderGeometry(ARENA_RADIUS + 1.4, ARENA_RADIUS - 3.2, 6.5, 6), floorMat);
-	mainSlab.position.y = -3.25;
-	mainSlab.receiveShadow = true;
-	group.add(mainSlab);
-	const underRock = new Mesh(new ConeGeometry(ARENA_RADIUS - 2.6, 22, 7), basaltMat);
-	underRock.rotation.x = Math.PI;
-	underRock.position.y = -17.4;
-	group.add(underRock);
-	const dais = new Mesh(new CylinderGeometry(INNER_DAIS_RADIUS - .2, INNER_DAIS_RADIUS + .55, .32, 6), floorMat);
-	dais.position.y = .16;
-	dais.receiveShadow = true;
-	group.add(dais);
-	const runeRingGeo = new RingGeometry(INNER_DAIS_RADIUS - 1.5, INNER_DAIS_RADIUS - 1.15, 6);
-	const runeRingMat = new MeshStandardMaterial({
-		color: 15120748,
-		emissive: 14256683,
-		emissiveIntensity: .65,
-		roughness: .3,
-		metalness: .8,
-		polygonOffset: true,
-		polygonOffsetFactor: -1,
-		polygonOffsetUnits: -1
-	});
-	const runeRing = new Mesh(runeRingGeo, runeRingMat);
-	runeRing.rotation.x = -Math.PI / 2;
-	runeRing.position.y = .34;
-	group.add(runeRing);
-	const centerSeal = new Mesh(new RingGeometry(2.1, 2.45, 24), runeRingMat);
-	centerSeal.rotation.x = -Math.PI / 2;
-	centerSeal.position.y = .342;
-	group.add(centerSeal);
-	const outerShape = new Shape();
-	for (let i = 0; i < 6; i++) {
-		const a = i * Math.PI / 3 + Math.PI / 6;
-		const x = Math.cos(a) * (ARENA_RADIUS + .8);
-		const y = Math.sin(a) * (ARENA_RADIUS + .8);
-		if (i === 0) outerShape.moveTo(x, y);
-		else outerShape.lineTo(x, y);
-	}
-	outerShape.closePath();
-	const innerHole = new Path();
-	for (let i = 0; i < 6; i++) {
-		const a = i * Math.PI / 3 + Math.PI / 6;
-		const x = Math.cos(a) * OUTER_RING_INNER;
-		const y = Math.sin(a) * OUTER_RING_INNER;
-		if (i === 0) innerHole.moveTo(x, y);
-		else innerHole.lineTo(x, y);
-	}
-	innerHole.closePath();
-	outerShape.holes.push(innerHole);
-	const promenadeGeo = new ExtrudeGeometry(outerShape, {
-		depth: .52,
-		bevelEnabled: true,
-		bevelThickness: .08,
-		bevelSize: .14,
-		bevelSegments: 2
-	});
-	promenadeGeo.rotateX(Math.PI / 2);
-	const promenade = new Mesh(promenadeGeo, floorMat);
-	promenade.position.y = .52;
-	promenade.receiveShadow = true;
-	group.add(promenade);
-	for (let i = 0; i < 6; i++) {
-		const a1 = i * Math.PI / 3 + Math.PI / 6;
-		const a2 = (i + 1) * Math.PI / 3 + Math.PI / 6;
-		const vx = Math.cos(a1) * (ARENA_RADIUS - .5);
-		const vz = Math.sin(a1) * (ARENA_RADIUS - .5);
-		const brazierGroup = new Group();
-		brazierGroup.position.set(vx, .52, vz);
-		const basePlinth = new Mesh(new CylinderGeometry(.85, 1.15, .7, 6), obsidianMat);
-		basePlinth.position.y = .35;
-		basePlinth.castShadow = !isSoftwareGl;
-		basePlinth.receiveShadow = true;
-		brazierGroup.add(basePlinth);
-		const bowlStem = new Mesh(new CylinderGeometry(.42, .55, 1.1, 8), sandstoneMat);
-		bowlStem.position.y = 1.2;
-		bowlStem.castShadow = !isSoftwareGl;
-		brazierGroup.add(bowlStem);
-		const brassBowl = new Mesh(new CylinderGeometry(.95, .45, .55, 8), trimBrassMat);
-		brassBowl.position.y = 1.95;
-		brazierGroup.add(brassBowl);
-		const emberCoreMat = new MeshStandardMaterial({
-			color: 16751421,
-			emissive: 16734751,
-			emissiveIntensity: 2.2,
-			roughness: .3
-		});
-		const emberCore = new Mesh(new OctahedronGeometry(.52, 1), emberCoreMat);
-		emberCore.position.y = 2.45;
-		brazierGroup.add(emberCore);
-		braziers.push(emberCore);
-		group.add(brazierGroup);
-		const midX = (Math.cos(a1) + Math.cos(a2)) * .5 * (ARENA_RADIUS - .25);
-		const midZ = (Math.sin(a1) + Math.sin(a2)) * .5 * (ARENA_RADIUS - .25);
-		const curb = new Mesh(new BoxGeometry(Math.hypot((Math.cos(a2) - Math.cos(a1)) * (ARENA_RADIUS - .25), (Math.sin(a2) - Math.sin(a1)) * (ARENA_RADIUS - .25)) - 2.4, .65, .85), sandstoneMat);
-		curb.position.set(midX, .84, midZ);
-		curb.rotation.y = -Math.atan2(Math.sin(a2) - Math.sin(a1), Math.cos(a2) - Math.cos(a1));
-		curb.castShadow = !isSoftwareGl;
-		curb.receiveShadow = true;
-		group.add(curb);
-	}
-	const rockGeo = new DodecahedronGeometry(1, 0);
-	const cragCount = 44;
-	const crags = new InstancedMesh(rockGeo, basaltMat, cragCount);
-	const dummy = new Object3D();
-	const tint = new Color();
-	for (let i = 0; i < cragCount; i++) {
-		const ang = i / cragCount * Math.PI * 2 + i % 3 * .08;
-		const dist = ARENA_RADIUS + 11 + i % 5 * 9.5;
-		const h = 4 + i % 7 * 3.8;
-		const w = 3.5 + i % 4 * 2.2;
-		dummy.position.set(Math.cos(ang) * dist, -9 + i % 4 * 3.2, Math.sin(ang) * dist);
-		dummy.rotation.set(i % 3 * .25, ang * 1.7, (i + 1) % 3 * .2);
-		dummy.scale.set(w, h, w * .85);
-		dummy.updateMatrix();
-		crags.setMatrixAt(i, dummy.matrix);
-		const shade = .72 + i % 5 * .08;
-		tint.setRGB(shade, shade * .94, shade * 1.05);
-		crags.setColorAt(i, tint);
-	}
-	crags.instanceMatrix.needsUpdate = true;
-	if (crags.instanceColor) crags.instanceColor.needsUpdate = true;
-	crags.computeBoundingSphere();
-	group.add(crags);
-	for (let i = 0; i < 6; i++) {
-		const ang = i * Math.PI / 3 + .12;
-		const dist = 56 + i % 2 * 14;
-		const archGroup = new Group();
-		archGroup.position.set(Math.cos(ang) * dist, 4 + i % 3 * 4.5, Math.sin(ang) * dist);
-		archGroup.lookAt(0, 4, 0);
-		const leftCol = new Mesh(new BoxGeometry(2.4, 15, 2.4), sandstoneMat);
-		leftCol.position.set(-4.6, 0, 0);
-		archGroup.add(leftCol);
-		const rightCol = new Mesh(new BoxGeometry(2.4, 12.5, 2.4), sandstoneMat);
-		rightCol.position.set(4.6, -1.2, 0);
-		archGroup.add(rightCol);
-		const lintel = new Mesh(new BoxGeometry(12.2, 2.2, 2.9), obsidianMat);
-		lintel.position.set(0, 7.6, 0);
-		lintel.rotation.z = i % 2 === 0 ? .06 : -.05;
-		archGroup.add(lintel);
-		const crystalBeacon = new Mesh(new OctahedronGeometry(1.5, 0), new MeshStandardMaterial({
-			color: 6809849,
-			emissive: 3718648,
-			emissiveIntensity: 1.4,
-			roughness: .2,
-			metalness: .5
-		}));
-		crystalBeacon.position.set(0, 11.2, 0);
-		archGroup.add(crystalBeacon);
-		group.add(archGroup);
-		floaters.push(archGroup);
-	}
-	const abyss = new Mesh(new CircleGeometry(240, 32), new MeshBasicMaterial({
-		color: 2235184,
-		transparent: true,
-		opacity: .85
-	}));
-	abyss.rotation.x = -Math.PI / 2;
-	abyss.position.y = -24;
-	group.add(abyss);
-	return {
-		group,
-		braziers,
-		floaters
-	};
-}
-/**
-* Builds a composite multi-part Destructible Architectural Block (bottom-center pivoted).
-*/
-function buildDestructibleBlockMesh(bp, textures, isSoftwareGl) {
-	const group = new Group();
-	group.position.set(bp.x, bp.y, bp.z);
-	group.rotation.y = bp.rotY;
-	const isBastion = bp.kind === "bastion";
-	const isObelisk = bp.kind === "obelisk";
-	const mainMaterial = new MeshStandardMaterial({
-		map: isObelisk ? textures.crystalAlbedo : textures.stoneAlbedo,
-		bumpMap: textures.stoneBump,
-		bumpScale: isObelisk ? .04 : .14,
-		color: isBastion ? 13802580 : isObelisk ? 10086911 : 11903892,
-		emissive: new Color(isObelisk ? 1797288 : 16737314),
-		emissiveMap: isObelisk ? null : textures.crackedEmissive,
-		emissiveIntensity: isObelisk ? .75 : 0,
-		roughness: isObelisk ? .22 : .84,
-		metalness: isObelisk ? .45 : .08
-	});
-	const brassTrimMat = new MeshStandardMaterial({
-		color: 13606996,
-		roughness: .26,
-		metalness: .86
-	});
-	const darkCapMat = new MeshStandardMaterial({
-		color: 2498606,
-		roughness: .55,
-		metalness: .25
-	});
-	let crystalRing;
-	if (bp.kind === "pillar") {
-		const shaft = new Mesh(new CylinderGeometry(bp.width * .43, bp.width * .46, bp.height - .28, 10), mainMaterial);
-		shaft.position.y = bp.height * .5;
-		shaft.castShadow = !isSoftwareGl;
-		shaft.receiveShadow = true;
-		group.add(shaft);
-		const lowerRing = new Mesh(new CylinderGeometry(bp.width * .52, bp.width * .54, .18, 8), darkCapMat);
-		lowerRing.position.y = .09;
-		lowerRing.receiveShadow = true;
-		group.add(lowerRing);
-		const upperCapital = new Mesh(new CylinderGeometry(bp.width * .55, bp.width * .48, .2, 8), brassTrimMat);
-		upperCapital.position.y = bp.height - .1;
-		group.add(upperCapital);
-	} else if (bp.kind === "obelisk") {
-		const plinth = new Mesh(new CylinderGeometry(.68, .9, .75, 6), darkCapMat);
-		plinth.position.y = .375;
-		plinth.castShadow = !isSoftwareGl;
-		plinth.receiveShadow = true;
-		group.add(plinth);
-		const spire = new Mesh(new CylinderGeometry(.18, .56, bp.height - .95, 6), mainMaterial);
-		spire.position.y = .75 + (bp.height - .95) * .5;
-		spire.castShadow = !isSoftwareGl;
-		group.add(spire);
-		const tip = new Mesh(new ConeGeometry(.24, .55, 6), mainMaterial);
-		tip.position.y = bp.height - .05;
-		group.add(tip);
-		crystalRing = new Mesh(new TorusGeometry(.82, .06, 8, 20), brassTrimMat);
-		crystalRing.position.y = bp.height * .62;
-		group.add(crystalRing);
-	} else {
-		const body = new Mesh(new BoxGeometry(bp.width, bp.height - .18, bp.depth), mainMaterial);
-		body.position.y = (bp.height - .18) * .5;
-		body.castShadow = !isSoftwareGl;
-		body.receiveShadow = true;
-		group.add(body);
-		const cap = new Mesh(new BoxGeometry(bp.width + .14, .2, bp.depth + .12), isBastion ? brassTrimMat : darkCapMat);
-		cap.position.y = bp.height - .1;
-		cap.castShadow = !isSoftwareGl;
-		group.add(cap);
-		const leftClamp = new Mesh(new BoxGeometry(.22, bp.height * .72, bp.depth + .08), brassTrimMat);
-		leftClamp.position.set(-bp.width * .44, bp.height * .45, 0);
-		group.add(leftClamp);
-		const rightClamp = new Mesh(new BoxGeometry(.22, bp.height * .72, bp.depth + .08), brassTrimMat);
-		rightClamp.position.set(bp.width * .44, bp.height * .45, 0);
-		group.add(rightClamp);
-	}
-	return {
-		blueprint: bp,
-		group,
-		mainMaterial,
-		crystalRing,
-		hitFlash: 0,
-		baseY: bp.y
-	};
-}
-/**
-* Composite 10-part Rival Wizard 3D Avatar with telegraphed casting orb, ward dome, and grounded contact shadow.
-*/
-function buildWizardRig(textures, isSoftwareGl, accentHex = 14753096) {
-	const root = new Group();
-	const bodyGroup = new Group();
-	root.add(bodyGroup);
-	const shadowPlane = new Mesh(new PlaneGeometry(1.9, 1.9), new MeshBasicMaterial({
-		map: textures.contactShadow,
-		transparent: true,
-		depthWrite: false,
-		opacity: .65
-	}));
-	shadowPlane.rotation.x = -Math.PI / 2;
-	shadowPlane.position.y = .03;
-	root.add(shadowPlane);
-	const robeMat = new MeshStandardMaterial({
-		color: 2366773,
-		roughness: .86,
-		metalness: .08
-	});
-	const accentClothMat = new MeshStandardMaterial({
-		color: accentHex,
-		roughness: .68,
-		metalness: .16
-	});
-	const brassMat = new MeshStandardMaterial({
-		color: 14264407,
-		roughness: .22,
-		metalness: .9
-	});
-	const robe = new Mesh(new LatheGeometry([
-		new Vector2(.58, .04),
-		new Vector2(.46, .55),
-		new Vector2(.32, 1.05),
-		new Vector2(.41, 1.48),
-		new Vector2(.24, 1.62)
-	], 14), robeMat);
-	robe.castShadow = !isSoftwareGl;
-	robe.receiveShadow = true;
-	bodyGroup.add(robe);
-	const mantle = new Mesh(new CylinderGeometry(.28, .56, .52, 10, 1, true), accentClothMat);
-	mantle.position.y = 1.38;
-	mantle.material.side = 2;
-	bodyGroup.add(mantle);
-	const belt = new Mesh(new TorusGeometry(.34, .05, 8, 16), brassMat);
-	belt.rotation.x = Math.PI / 2;
-	belt.position.y = 1.04;
-	bodyGroup.add(belt);
-	const pauldronGeo = new BoxGeometry(.28, .16, .34);
-	const leftPauldron = new Mesh(pauldronGeo, brassMat);
-	leftPauldron.position.set(-.44, 1.54, 0);
-	leftPauldron.rotation.z = .28;
-	bodyGroup.add(leftPauldron);
-	const rightPauldron = new Mesh(pauldronGeo, brassMat);
-	rightPauldron.position.set(.44, 1.54, 0);
-	rightPauldron.rotation.z = -.28;
-	bodyGroup.add(rightPauldron);
-	const hoodGroup = new Group();
-	hoodGroup.position.set(0, 1.72, 0);
-	const cowl = new Mesh(new ConeGeometry(.33, .56, 8), robeMat);
-	cowl.position.y = .14;
-	cowl.rotation.x = -.18;
-	cowl.castShadow = !isSoftwareGl;
-	hoodGroup.add(cowl);
-	const faceMask = new Mesh(new SphereGeometry(.18, 12, 10), new MeshStandardMaterial({
-		color: 591631,
-		roughness: .9
-	}));
-	faceMask.position.set(0, .04, .06);
-	hoodGroup.add(faceMask);
-	const eyeMat = new MeshStandardMaterial({
-		color: 16762987,
-		emissive: 16743209,
-		emissiveIntensity: 2.6,
-		roughness: .2
-	});
-	const leftEye = new Mesh(new BoxGeometry(.075, .032, .04), eyeMat);
-	leftEye.position.set(-.07, .07, .22);
-	hoodGroup.add(leftEye);
-	const rightEye = new Mesh(new BoxGeometry(.075, .032, .04), eyeMat);
-	rightEye.position.set(.07, .07, .22);
-	hoodGroup.add(rightEye);
-	bodyGroup.add(hoodGroup);
-	const halo = new Mesh(new TorusGeometry(.54, .032, 8, 24), brassMat);
-	halo.position.set(0, 1.76, -.26);
-	bodyGroup.add(halo);
-	const buildHand = (side) => {
-		const h = new Group();
-		h.position.set(side * .55, 1.25, .34);
-		const cuff = new Mesh(new CylinderGeometry(.09, .11, .24, 8), brassMat);
-		cuff.rotation.x = Math.PI / 2;
-		h.add(cuff);
-		const focus = new Mesh(new OctahedronGeometry(.1, 0), new MeshStandardMaterial({
-			color: 16777215,
-			emissive: accentHex,
-			emissiveIntensity: 1.8,
-			roughness: .2
-		}));
-		focus.position.z = .16;
-		h.add(focus);
-		return h;
-	};
-	const leftHand = buildHand(-1);
-	const rightHand = buildHand(1);
-	bodyGroup.add(leftHand, rightHand);
-	const chargeOrbMat = new MeshStandardMaterial({
-		color: 16777215,
-		emissive: 16737326,
-		emissiveIntensity: 2.8,
-		roughness: .15,
-		transparent: true,
-		opacity: .92
-	});
-	const chargeOrb = new Mesh(new IcosahedronGeometry(.32, 1), chargeOrbMat);
-	chargeOrb.position.set(0, 1.32, .65);
-	chargeOrb.visible = false;
-	bodyGroup.add(chargeOrb);
-	const wardMat = new MeshPhysicalMaterial({
-		color: 8246268,
-		emissive: 3718648,
-		emissiveIntensity: 1.2,
-		roughness: .15,
-		metalness: .1,
-		transparent: true,
-		opacity: .38,
-		depthWrite: false,
-		side: 2
-	});
-	const wardMesh = new Mesh(new CylinderGeometry(.95, .95, 1.75, 6, 1, true), wardMat);
-	wardMesh.position.y = 1.1;
-	wardMesh.visible = false;
-	bodyGroup.add(wardMesh);
-	const hpBarGroup = new Group();
-	hpBarGroup.position.set(0, 2.52, 0);
-	const bgMesh = new Mesh(new PlaneGeometry(1.16, .12), new MeshBasicMaterial({
-		color: 1183258,
-		side: 2
-	}));
-	hpBarGroup.add(bgMesh);
-	const hpBarFill = new Mesh(new PlaneGeometry(1.1, .08), new MeshBasicMaterial({
-		color: 16007006,
-		side: 2
-	}));
-	hpBarFill.position.z = .005;
-	hpBarGroup.add(hpBarFill);
-	root.add(hpBarGroup);
-	return {
-		root,
-		bodyGroup,
-		halo,
-		leftHand,
-		rightHand,
-		chargeOrb,
-		chargeOrbMat,
-		wardMesh,
-		wardMat,
-		eyeMat,
-		robeMat,
-		hpBarFill,
-		hpBarGroup
-	};
-}
-/**
-* First-Person Dual Arcane Gauntlets Viewmodel mounted to Camera.
-*/
-function buildFirstPersonHands() {
-	const root = new Group();
-	const obsidianMat = new MeshStandardMaterial({
-		color: 1906473,
-		roughness: .45,
-		metalness: .42
-	});
-	const goldMat = new MeshStandardMaterial({
-		color: 14725729,
-		roughness: .2,
-		metalness: .92
-	});
-	const leftGemMat = new MeshStandardMaterial({
-		color: 16777215,
-		emissive: 16737326,
-		emissiveIntensity: 2.2,
-		roughness: .2
-	});
-	const rightGemMat = new MeshStandardMaterial({
-		color: 16777215,
-		emissive: 15381256,
-		emissiveIntensity: 2.2,
-		roughness: .2
-	});
-	const buildGauntlet = (side, gemMat) => {
-		const g = new Group();
-		g.position.set(side * .44, -.34, -.68);
-		g.rotation.set(.24, side * -.26, side * .16);
-		const sleeve = new Mesh(new CylinderGeometry(.065, .088, .36, 8), obsidianMat);
-		sleeve.rotation.x = Math.PI / 2;
-		sleeve.position.z = .16;
-		g.add(sleeve);
-		const cuff = new Mesh(new TorusGeometry(.078, .015, 8, 16), goldMat);
-		cuff.position.z = .04;
-		g.add(cuff);
-		const palm = new Mesh(new BoxGeometry(.11, .055, .14), obsidianMat);
-		palm.position.set(0, .01, -.06);
-		g.add(palm);
-		for (let f = -1; f <= 1; f++) {
-			const finger = new Mesh(new BoxGeometry(.024, .024, .11), goldMat);
-			finger.position.set(f * .036, .025 + (f === 0 ? .01 : 0), -.155);
-			finger.rotation.x = .22;
-			g.add(finger);
-		}
-		const gem = new Mesh(new OctahedronGeometry(.042, 0), gemMat);
-		gem.position.set(side * -.05, .08, -.11);
-		g.add(gem);
-		const ring = new Mesh(new TorusGeometry(.115, .008, 6, 20), goldMat);
-		ring.position.set(0, .02, -.03);
-		g.add(ring);
-		return {
-			g,
-			ring
-		};
-	};
-	const left = buildGauntlet(-1, leftGemMat);
-	const right = buildGauntlet(1, rightGemMat);
-	root.add(left.g, right.g);
-	const chargeCoreMat = new MeshStandardMaterial({
-		color: 16777215,
-		emissive: 16737326,
-		emissiveIntensity: 3,
-		roughness: .1,
-		transparent: true,
-		opacity: .9
-	});
-	const chargeCore = new Mesh(new IcosahedronGeometry(.09, 1), chargeCoreMat);
-	chargeCore.position.set(0, -.18, -.78);
-	chargeCore.visible = false;
-	root.add(chargeCore);
-	const wardMat = new MeshPhysicalMaterial({
-		color: 12248829,
-		emissive: 3718648,
-		emissiveIntensity: 1.5,
-		roughness: .1,
-		metalness: .2,
-		transparent: true,
-		opacity: 0,
-		depthWrite: false,
-		side: 2
-	});
-	const wardShield = new Mesh(new CircleGeometry(.58, 6), wardMat);
-	wardShield.position.set(0, -.02, -.72);
-	wardShield.renderOrder = 10;
-	wardShield.visible = false;
-	root.add(wardShield);
-	return {
-		root,
-		leftHand: left.g,
-		rightHand: right.g,
-		leftRing: left.ring,
-		rightRing: right.ring,
-		leftGemMat,
-		rightGemMat,
-		chargeCore,
-		chargeCoreMat,
-		wardShield,
-		wardMat
-	};
-}
-// src/game/spells.ts
-var RUNE_ORDER = [
-	"ignis",
-	"glacies",
-	"fulgur",
-	"terra"
-];
-var RUNE_META = {
-	ignis: {
-		id: "ignis",
-		label: "IGNIS",
-		title: "Ember Rune",
-		color: "#ff642e",
-		hex: 16737326,
-		trait: "Explosive blast & heavy stone demolition"
-	},
-	glacies: {
-		id: "glacies",
-		label: "GLACIES",
-		title: "Frost Rune",
-		color: "#38bdf8",
-		hex: 3718648,
-		trait: "High velocity piercing shards & chill slow"
-	},
-	fulgur: {
-		id: "fulgur",
-		label: "FULGUR",
-		title: "Storm Rune",
-		color: "#c084fc",
-		hex: 12616956,
-		trait: "Ultra-fast arc lance & shield shatter"
-	},
-	terra: {
-		id: "terra",
-		label: "TERRA",
-		title: "Earth Rune",
-		color: "#eab308",
-		hex: 15381256,
-		trait: "Seismic knockback & conjures stone cover"
-	}
-};
-var COMBO_TABLE = {
-	"ignis+ignis": {
-		name: "Cataclysm Meteor",
-		tagline: "Blazing fireball that blasts stone pillars to rubble",
-		damage: 28,
-		structureDamage: 62,
-		speed: 30,
-		blastRadius: 3.6,
-		manaCost: 24,
-		cooldown: .95,
-		knockback: 9,
-		slowDuration: 0,
-		burnDamage: 6
-	},
-	"glacies+ignis": {
-		name: "Thermal Shockwave",
-		tagline: "Flash-boiling frostfire orb that shatters brittle stone",
-		damage: 24,
-		structureDamage: 52,
-		speed: 35,
-		blastRadius: 3.4,
-		manaCost: 20,
-		cooldown: .8,
-		knockback: 8,
-		slowDuration: 1.5,
-		burnDamage: 4
-	},
-	"fulgur+ignis": {
-		name: "Solar Plasma Lance",
-		tagline: "Superheated lightning spear with searing impact",
-		damage: 26,
-		structureDamage: 40,
-		speed: 48,
-		blastRadius: 2.3,
-		manaCost: 22,
-		cooldown: .85,
-		knockback: 6,
-		slowDuration: 0,
-		burnDamage: 5,
-		isBeamLike: true
-	},
-	"ignis+terra": {
-		name: "Magma Siege Boulder",
-		tagline: "Molten monolith forged to demolish enemy fortresses",
-		damage: 26,
-		structureDamage: 84,
-		speed: 24,
-		blastRadius: 4.2,
-		manaCost: 26,
-		cooldown: 1.1,
-		knockback: 13,
-		slowDuration: 0,
-		burnDamage: 4
-	},
-	"glacies+glacies": {
-		name: "Glacial Spear",
-		tagline: "Hyper-velocity crystal spike that chills rival movement",
-		damage: 22,
-		structureDamage: 30,
-		speed: 46,
-		blastRadius: 1.8,
-		manaCost: 16,
-		cooldown: .62,
-		knockback: 4,
-		slowDuration: 2.4,
-		burnDamage: 0,
-		isBeamLike: true
-	},
-	"fulgur+glacies": {
-		name: "Cryo-Arc Bolt",
-		tagline: "Crackling frost-storm pulse with rapid cadence",
-		damage: 20,
-		structureDamage: 28,
-		speed: 52,
-		blastRadius: 2.2,
-		manaCost: 17,
-		cooldown: .58,
-		knockback: 5,
-		slowDuration: 1.8,
-		burnDamage: 0,
-		isBeamLike: true
-	},
-	"glacies+terra": {
-		name: "Permafrost Hammer",
-		tagline: "Heavy crystalline slab that fractures walls & slows",
-		damage: 23,
-		structureDamage: 58,
-		speed: 29,
-		blastRadius: 3,
-		manaCost: 21,
-		cooldown: .9,
-		knockback: 11,
-		slowDuration: 2,
-		burnDamage: 0
-	},
-	"fulgur+fulgur": {
-		name: "Tempest Railbolt",
-		tagline: "Near-instant thunderbolt for surgical mid-air snipes",
-		damage: 23,
-		structureDamage: 32,
-		speed: 62,
-		blastRadius: 1.9,
-		manaCost: 19,
-		cooldown: .68,
-		knockback: 6,
-		slowDuration: 0,
-		burnDamage: 0,
-		isBeamLike: true
-	},
-	"fulgur+terra": {
-		name: "Magnetite Pulse",
-		tagline: "Kinetic storm-stone orb with massive knockback",
-		damage: 22,
-		structureDamage: 66,
-		speed: 33,
-		blastRadius: 3.5,
-		manaCost: 22,
-		cooldown: .92,
-		knockback: 16,
-		slowDuration: 0,
-		burnDamage: 0
-	},
-	"terra+terra": {
-		name: "Raise Bastion",
-		tagline: "Erects a destructible runic stone wall & launches shockwave",
-		damage: 16,
-		structureDamage: 48,
-		speed: 26,
-		blastRadius: 2.6,
-		manaCost: 26,
-		cooldown: 1.8,
-		knockback: 12,
-		slowDuration: 0,
-		burnDamage: 0,
-		spawnsBastion: true
-	}
-};
-function getComboKey(a, b) {
-	return a <= b ? `${a}+${b}` : `${b}+${a}`;
-}
-function computeSpell(recipe) {
-	const base = COMBO_TABLE[getComboKey(recipe.runeA, recipe.runeB)] ?? COMBO_TABLE["ignis+ignis"];
-	const metaA = RUNE_META[recipe.runeA];
-	const metaB = RUNE_META[recipe.runeB];
-	let damage = base.damage;
-	let structureDamage = base.structureDamage;
-	let speed = base.speed;
-	let blastRadius = base.blastRadius;
-	let manaCost = base.manaCost;
-	let cooldown = base.cooldown;
-	let gravity = 0;
-	let projectileRadius = .28;
-	let isBeamLike = Boolean(base.isBeamLike);
-	if (recipe.shape === "lance") {
-		speed *= 1.32;
-		blastRadius *= .72;
-		damage *= 1.06;
-		projectileRadius = .19;
-		isBeamLike = true;
-	} else if (recipe.shape === "mortar") {
-		speed *= .72;
-		gravity = 16.5;
-		blastRadius *= 1.38;
-		structureDamage *= 1.32;
-		projectileRadius = .36;
-		isBeamLike = false;
-	} else gravity = 1.6;
-	if (recipe.augment === "overcharge") {
-		damage *= 1.28;
-		manaCost = Math.round(manaCost * 1.18);
-	} else if (recipe.augment === "swiftcast") {
-		cooldown *= .74;
-		speed *= 1.22;
-	} else if (recipe.augment === "siege") {
-		structureDamage *= 1.85;
-		blastRadius *= 1.25;
-	}
-	return {
-		recipe,
-		name: base.name,
-		tagline: base.tagline,
-		primaryColor: metaA.color,
-		secondaryColor: metaB.color,
-		primaryHex: metaA.hex,
-		secondaryHex: metaB.hex,
-		damage: Math.round(damage),
-		structureDamage: Math.round(structureDamage),
-		speed,
-		blastRadius,
-		manaCost: Math.round(manaCost),
-		cooldown,
-		gravity,
-		projectileRadius,
-		knockback: base.knockback,
-		slowDuration: base.slowDuration,
-		burnDamage: base.burnDamage,
-		spawnsBastion: Boolean(base.spawnsBastion),
-		isBeamLike
-	};
-}
-var DEFAULT_GRIMOIRE = [
-	{
-		id: "slot-1",
-		runeA: "ignis",
-		runeB: "terra",
-		shape: "orb",
-		augment: "siege"
-	},
-	{
-		id: "slot-2",
-		runeA: "fulgur",
-		runeB: "glacies",
-		shape: "lance",
-		augment: "swiftcast"
-	},
-	{
-		id: "slot-3",
-		runeA: "terra",
-		runeB: "terra",
-		shape: "orb",
-		augment: "overcharge"
-	}
-];
 // node_modules/@capacitor/core/dist/index.js
 /*! Capacitor: https://capacitorjs.com/ - MIT License */
 var ExceptionCode;
@@ -50512,6 +51129,833 @@ var SystemBarsPluginWeb = class extends WebPlugin {
 	}
 };
 registerPlugin("SystemBars", { web: () => new SystemBarsPluginWeb() });
+// src/game/lanDiscovery.ts
+var LanArenaNative = registerPlugin("LanArena");
+function supportsNativeOfflineLan() {
+	try {
+		return Capacitor.isNativePlatform() && Capacitor.isPluginAvailable("LanArena");
+	} catch {
+		return false;
+	}
+}
+async function startNativeLanHost(hostName, options) {
+	return LanArenaNative.startHosting({
+		hostName: hostName.trim() || "Archmage",
+		roomCode: options?.roomCode?.trim() || "",
+		port: 38420,
+		arenaId: options?.arenaId ?? "sanctum",
+		lanMode: options?.lanMode ?? "ffa",
+		eventsEnabled: options?.eventsEnabled ?? true
+	});
+}
+async function stopNativeLanHost() {
+	if (!supportsNativeOfflineLan()) return;
+	try {
+		await LanArenaNative.stopHosting();
+	} catch {}
+}
+async function startNativeUdpDiscovery(onUpdate) {
+	const handle = await LanArenaNative.addListener("hostsUpdated", onUpdate);
+	return {
+		snapshot: await LanArenaNative.startDiscovery(),
+		stop: async () => {
+			try {
+				await handle.remove();
+			} catch {}
+			try {
+				await LanArenaNative.stopDiscovery();
+			} catch {}
+		}
+	};
+}
+async function refreshNativeUdpDiscovery() {
+	return LanArenaNative.getDiscoveredHosts();
+}
+var WEB_HAPTIC_MS = {
+	cast: 16,
+	hit: 24,
+	parry: [
+		24,
+		30,
+		42
+	],
+	damage: [
+		35,
+		25,
+		35
+	],
+	pickup: [
+		18,
+		22,
+		28
+	],
+	quake: [
+		45,
+		35,
+		50
+	]
+};
+function triggerHaptic(pattern, enabled = true) {
+	if (!enabled) return;
+	if (supportsNativeOfflineLan()) {
+		LanArenaNative.vibrate({ pattern }).catch(() => {});
+		return;
+	}
+	try {
+		if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") navigator.vibrate(WEB_HAPTIC_MS[pattern]);
+	} catch {}
+}
+// src/game/models.ts
+var POWERUP_COLORS = {
+	overdrive: {
+		primary: 16347926,
+		secondary: 16707722,
+		hex: "#f97316"
+	},
+	aegis: {
+		primary: 3718648,
+		secondary: 14742270,
+		hex: "#38bdf8"
+	},
+	aether: {
+		primary: 12616956,
+		secondary: 16109822,
+		hex: "#c084fc"
+	},
+	zephyr: {
+		primary: 3462041,
+		secondary: 11006928,
+		hex: "#34d399"
+	}
+};
+function disposeObject3D(obj) {
+	obj.traverse((child) => {
+		const mesh = child;
+		if (mesh.geometry) mesh.geometry.dispose();
+		const mat = mesh.material;
+		if (Array.isArray(mat)) mat.forEach((m) => {
+			const s = m;
+			if (s.map && s.map.userData?.disposable) s.map.dispose();
+			m.dispose();
+		});
+		else if (mat) {
+			const s = mat;
+			if (s.map && s.map.userData?.disposable) s.map.dispose();
+			mat.dispose();
+		}
+	});
+}
+function createNameplateTexture(name, accentHex) {
+	const c = document.createElement("canvas");
+	c.width = 256;
+	c.height = 56;
+	const ctx = c.getContext("2d");
+	ctx.clearRect(0, 0, 256, 56);
+	ctx.fillStyle = "rgba(14, 10, 22, 0.78)";
+	ctx.beginPath();
+	ctx.roundRect(14, 8, 228, 40, 8);
+	ctx.fill();
+	ctx.strokeStyle = "#" + accentHex.toString(16).padStart(6, "0");
+	ctx.lineWidth = 2.5;
+	ctx.stroke();
+	ctx.fillStyle = "#fff8ee";
+	ctx.font = "700 22px \"Space Grotesk\", \"Cairo\", sans-serif";
+	ctx.textAlign = "center";
+	ctx.textBaseline = "middle";
+	ctx.fillText(name.slice(0, 14), 128, 29);
+	const tex = new CanvasTexture(c);
+	tex.colorSpace = SRGBColorSpace;
+	tex.userData = { disposable: true };
+	return tex;
+}
+function updateWizardNameplate(rig, name, accentHex) {
+	const mat = rig.nameSprite.material;
+	if (mat.map && mat.map.userData?.disposable) mat.map.dispose();
+	mat.map = createNameplateTexture(name, accentHex);
+	mat.needsUpdate = true;
+	rig.accentClothMat.color.setHex(accentHex);
+	rig.hpBarFillMat.color.setHex(accentHex);
+}
+/**
+* Builds one of the 3 selectable destructible arena environments:
+* - sanctum: Floating Hexagonal Sky Sanctum
+* - foundry: Volcanic Obsidian Foundry with magma fissures & stone bridges
+* - glacier: Crystalline Glacier Spire with elevated frost ridges & ice lanterns
+*/
+function buildSanctumEnvironment(textures, isSoftwareGl, arenaId = "sanctum") {
+	const theme = ARENA_THEMES[arenaId];
+	const group = new Group();
+	const braziers = [];
+	const floaters = [];
+	const floorMat = new MeshStandardMaterial({
+		map: textures.floorAlbedo,
+		bumpMap: textures.floorBump,
+		bumpScale: arenaId === "glacier" ? .04 : .08,
+		color: theme.floorTint,
+		roughness: arenaId === "glacier" ? .28 : arenaId === "foundry" ? .86 : .78,
+		metalness: arenaId === "glacier" ? .25 : .14
+	});
+	const trimBrassMat = new MeshStandardMaterial({
+		color: arenaId === "glacier" ? 12248829 : arenaId === "foundry" ? 12741684 : 13935705,
+		roughness: .24,
+		metalness: .88
+	});
+	const obsidianMat = new MeshStandardMaterial({
+		color: arenaId === "glacier" ? 1452866 : arenaId === "foundry" ? 1511699 : 1972775,
+		roughness: .42,
+		metalness: .35
+	});
+	const basaltMat = new MeshStandardMaterial({
+		color: arenaId === "glacier" ? 2243417 : arenaId === "foundry" ? 2496279 : 2827571,
+		map: textures.stoneAlbedo,
+		roughness: arenaId === "glacier" ? .55 : .92,
+		metalness: .06
+	});
+	const sandstoneMat = new MeshStandardMaterial({
+		map: textures.stoneAlbedo,
+		bumpMap: textures.stoneBump,
+		bumpScale: .12,
+		color: theme.stoneTint,
+		roughness: arenaId === "glacier" ? .32 : .86,
+		metalness: arenaId === "glacier" ? .22 : .05
+	});
+	const mainSlab = new Mesh(new CylinderGeometry(ARENA_RADIUS + 1.4, ARENA_RADIUS - 3.2, 6.5, 6), floorMat);
+	mainSlab.position.y = -3.25;
+	mainSlab.receiveShadow = true;
+	group.add(mainSlab);
+	const underRock = new Mesh(new ConeGeometry(ARENA_RADIUS - 2.6, 22, 7), basaltMat);
+	underRock.rotation.x = Math.PI;
+	underRock.position.y = -17.4;
+	group.add(underRock);
+	const runeRingMat = new MeshStandardMaterial({
+		color: arenaId === "glacier" ? 9684477 : 15120748,
+		emissive: theme.runeRingEmissive,
+		emissiveIntensity: .85,
+		roughness: .3,
+		metalness: .8,
+		polygonOffset: true,
+		polygonOffsetFactor: -1,
+		polygonOffsetUnits: -1
+	});
+	if (arenaId === "foundry") {
+		const anvil = new Mesh(new CylinderGeometry(6.8, 7.6, .65, 8), obsidianMat);
+		anvil.position.y = .325;
+		anvil.receiveShadow = true;
+		group.add(anvil);
+		const bridgeX = new Mesh(new BoxGeometry(34, .24, 6.6), floorMat);
+		bridgeX.position.y = .12;
+		bridgeX.receiveShadow = true;
+		group.add(bridgeX);
+		const bridgeZ = new Mesh(new BoxGeometry(6.6, .24, 34), floorMat);
+		bridgeZ.position.y = .12;
+		bridgeZ.receiveShadow = true;
+		group.add(bridgeZ);
+		const magmaMat = new MeshStandardMaterial({
+			color: 16734751,
+			emissive: 16729344,
+			emissiveIntensity: 1.75,
+			roughness: .4
+		});
+		for (const [qx, qz] of [
+			[-9.5, -9.5],
+			[9.5, -9.5],
+			[-9.5, 9.5],
+			[9.5, 9.5]
+		]) {
+			const strip = new Mesh(new RingGeometry(2.1, 2.75, 8), magmaMat);
+			strip.rotation.x = -Math.PI / 2;
+			strip.position.set(qx, .03, qz);
+			group.add(strip);
+		}
+		const anvilRing = new Mesh(new RingGeometry(4.6, 5.2, 8), runeRingMat);
+		anvilRing.rotation.x = -Math.PI / 2;
+		anvilRing.position.y = .67;
+		group.add(anvilRing);
+	} else if (arenaId === "glacier") {
+		const mirrorMat = new MeshStandardMaterial({
+			color: 12248829,
+			emissive: 805486,
+			emissiveIntensity: .35,
+			roughness: .12,
+			metalness: .65
+		});
+		const mirror = new Mesh(new CylinderGeometry(8.3, 8.7, .18, 12), mirrorMat);
+		mirror.position.y = .09;
+		mirror.receiveShadow = true;
+		group.add(mirror);
+		const ridgeGeo = new BoxGeometry(6.4, .78, 19.6);
+		const leftRidge = new Mesh(ridgeGeo, sandstoneMat);
+		leftRidge.position.set(-14.4, .39, 0);
+		leftRidge.receiveShadow = true;
+		group.add(leftRidge);
+		const rightRidge = new Mesh(ridgeGeo, sandstoneMat);
+		rightRidge.position.set(14.4, .39, 0);
+		rightRidge.receiveShadow = true;
+		group.add(rightRidge);
+		const frostRing = new Mesh(new RingGeometry(6.4, 6.8, 12), runeRingMat);
+		frostRing.rotation.x = -Math.PI / 2;
+		frostRing.position.y = .2;
+		group.add(frostRing);
+	} else {
+		const dais = new Mesh(new CylinderGeometry(INNER_DAIS_RADIUS - .2, INNER_DAIS_RADIUS + .55, .32, 6), floorMat);
+		dais.position.y = .16;
+		dais.receiveShadow = true;
+		group.add(dais);
+		const runeRing = new Mesh(new RingGeometry(INNER_DAIS_RADIUS - 1.5, INNER_DAIS_RADIUS - 1.15, 6), runeRingMat);
+		runeRing.rotation.x = -Math.PI / 2;
+		runeRing.position.y = .34;
+		group.add(runeRing);
+	}
+	const centerSeal = new Mesh(new RingGeometry(2.1, 2.45, 24), runeRingMat);
+	centerSeal.rotation.x = -Math.PI / 2;
+	centerSeal.position.y = arenaId === "foundry" ? .675 : arenaId === "glacier" ? .205 : .342;
+	group.add(centerSeal);
+	const outerHeight = arenaId === "foundry" ? .72 : arenaId === "glacier" ? .44 : .52;
+	const outerShape = new Shape();
+	for (let i = 0; i < 6; i++) {
+		const a = i * Math.PI / 3 + Math.PI / 6;
+		const x = Math.cos(a) * (ARENA_RADIUS + .8);
+		const y = Math.sin(a) * (ARENA_RADIUS + .8);
+		if (i === 0) outerShape.moveTo(x, y);
+		else outerShape.lineTo(x, y);
+	}
+	outerShape.closePath();
+	const innerHole = new Path();
+	for (let i = 0; i < 6; i++) {
+		const a = i * Math.PI / 3 + Math.PI / 6;
+		const x = Math.cos(a) * OUTER_RING_INNER;
+		const y = Math.sin(a) * OUTER_RING_INNER;
+		if (i === 0) innerHole.moveTo(x, y);
+		else innerHole.lineTo(x, y);
+	}
+	innerHole.closePath();
+	outerShape.holes.push(innerHole);
+	const promenadeGeo = new ExtrudeGeometry(outerShape, {
+		depth: outerHeight,
+		bevelEnabled: true,
+		bevelThickness: .08,
+		bevelSize: .14,
+		bevelSegments: 2
+	});
+	promenadeGeo.rotateX(Math.PI / 2);
+	const promenade = new Mesh(promenadeGeo, floorMat);
+	promenade.position.y = outerHeight;
+	promenade.receiveShadow = true;
+	group.add(promenade);
+	for (let i = 0; i < 6; i++) {
+		const a1 = i * Math.PI / 3 + Math.PI / 6;
+		const a2 = (i + 1) * Math.PI / 3 + Math.PI / 6;
+		const vx = Math.cos(a1) * (ARENA_RADIUS - .5);
+		const vz = Math.sin(a1) * (ARENA_RADIUS - .5);
+		const brazierGroup = new Group();
+		brazierGroup.position.set(vx, outerHeight, vz);
+		const basePlinth = new Mesh(new CylinderGeometry(.85, 1.15, .7, 6), obsidianMat);
+		basePlinth.position.y = .35;
+		basePlinth.castShadow = !isSoftwareGl;
+		basePlinth.receiveShadow = true;
+		brazierGroup.add(basePlinth);
+		const bowlStem = new Mesh(new CylinderGeometry(.42, .55, 1.1, 8), sandstoneMat);
+		bowlStem.position.y = 1.2;
+		bowlStem.castShadow = !isSoftwareGl;
+		brazierGroup.add(bowlStem);
+		const brassBowl = new Mesh(new CylinderGeometry(.95, .45, .55, 8), trimBrassMat);
+		brassBowl.position.y = 1.95;
+		brazierGroup.add(brassBowl);
+		const emberCoreMat = new MeshStandardMaterial({
+			color: arenaId === "glacier" ? 14742270 : 16751421,
+			emissive: theme.brazierEmissive,
+			emissiveIntensity: 2.3,
+			roughness: .25
+		});
+		const emberCore = new Mesh(new OctahedronGeometry(.52, 1), emberCoreMat);
+		emberCore.position.y = 2.45;
+		brazierGroup.add(emberCore);
+		braziers.push(emberCore);
+		group.add(brazierGroup);
+		const midX = (Math.cos(a1) + Math.cos(a2)) * .5 * (ARENA_RADIUS - .25);
+		const midZ = (Math.sin(a1) + Math.sin(a2)) * .5 * (ARENA_RADIUS - .25);
+		const curb = new Mesh(new BoxGeometry(Math.hypot((Math.cos(a2) - Math.cos(a1)) * (ARENA_RADIUS - .25), (Math.sin(a2) - Math.sin(a1)) * (ARENA_RADIUS - .25)) - 2.4, .65, .85), sandstoneMat);
+		curb.position.set(midX, outerHeight + .32, midZ);
+		curb.rotation.y = -Math.atan2(Math.sin(a2) - Math.sin(a1), Math.cos(a2) - Math.cos(a1));
+		curb.castShadow = !isSoftwareGl;
+		curb.receiveShadow = true;
+		group.add(curb);
+	}
+	const rockGeo = arenaId === "glacier" ? new ConeGeometry(1.1, 2.8, 5) : new DodecahedronGeometry(1, 0);
+	const cragCount = 44;
+	const crags = new InstancedMesh(rockGeo, basaltMat, cragCount);
+	const dummy = new Object3D();
+	const tint = new Color();
+	for (let i = 0; i < cragCount; i++) {
+		const ang = i / cragCount * Math.PI * 2 + i % 3 * .08;
+		const dist = ARENA_RADIUS + 11 + i % 5 * 9.5;
+		const h = 4.5 + i % 7 * 4.2;
+		const w = 3.5 + i % 4 * 2.2;
+		dummy.position.set(Math.cos(ang) * dist, -9 + i % 4 * 3.2, Math.sin(ang) * dist);
+		dummy.rotation.set(arenaId === "glacier" ? 0 : i % 3 * .25, ang * 1.7, arenaId === "glacier" ? i % 2 === 0 ? .08 : -.08 : (i + 1) % 3 * .2);
+		dummy.scale.set(w, h, w * .85);
+		dummy.updateMatrix();
+		crags.setMatrixAt(i, dummy.matrix);
+		const shade = .72 + i % 5 * .08;
+		if (arenaId === "foundry") tint.setRGB(shade * 1.15, shade * .72, shade * .65);
+		else if (arenaId === "glacier") tint.setRGB(shade * .82, shade * 1.05, shade * 1.25);
+		else tint.setRGB(shade, shade * .94, shade * 1.05);
+		crags.setColorAt(i, tint);
+	}
+	crags.instanceMatrix.needsUpdate = true;
+	if (crags.instanceColor) crags.instanceColor.needsUpdate = true;
+	crags.computeBoundingSphere();
+	group.add(crags);
+	for (let i = 0; i < 6; i++) {
+		const ang = i * Math.PI / 3 + .12;
+		const dist = 56 + i % 2 * 14;
+		const archGroup = new Group();
+		archGroup.position.set(Math.cos(ang) * dist, 4 + i % 3 * 4.5, Math.sin(ang) * dist);
+		archGroup.lookAt(0, 4, 0);
+		const leftCol = new Mesh(new BoxGeometry(2.4, 15, 2.4), sandstoneMat);
+		leftCol.position.set(-4.6, 0, 0);
+		archGroup.add(leftCol);
+		const rightCol = new Mesh(new BoxGeometry(2.4, 12.5, 2.4), sandstoneMat);
+		rightCol.position.set(4.6, -1.2, 0);
+		archGroup.add(rightCol);
+		const lintel = new Mesh(new BoxGeometry(12.2, 2.2, 2.9), obsidianMat);
+		lintel.position.set(0, 7.6, 0);
+		lintel.rotation.z = i % 2 === 0 ? .06 : -.05;
+		archGroup.add(lintel);
+		const crystalBeacon = new Mesh(new OctahedronGeometry(1.5, 0), new MeshStandardMaterial({
+			color: arenaId === "foundry" ? 16628340 : 6809849,
+			emissive: theme.brazierEmissive,
+			emissiveIntensity: 1.5,
+			roughness: .2,
+			metalness: .5
+		}));
+		crystalBeacon.position.set(0, 11.2, 0);
+		archGroup.add(crystalBeacon);
+		group.add(archGroup);
+		floaters.push(archGroup);
+	}
+	const abyss = new Mesh(new CircleGeometry(240, 32), new MeshBasicMaterial({
+		color: theme.abyssColor,
+		transparent: true,
+		opacity: arenaId === "foundry" ? .94 : .85
+	}));
+	abyss.rotation.x = -Math.PI / 2;
+	abyss.position.y = -24;
+	group.add(abyss);
+	return {
+		group,
+		braziers,
+		floaters
+	};
+}
+/**
+* Builds a composite multi-part Destructible Architectural Block (bottom-center pivoted).
+*/
+function buildDestructibleBlockMesh(bp, textures, isSoftwareGl, arenaId = "sanctum") {
+	const theme = ARENA_THEMES[arenaId];
+	const group = new Group();
+	group.position.set(bp.x, bp.y, bp.z);
+	group.rotation.y = bp.rotY;
+	const isBastion = bp.kind === "bastion";
+	const isObelisk = bp.kind === "obelisk";
+	const mainMaterial = new MeshStandardMaterial({
+		map: isObelisk ? textures.crystalAlbedo : textures.stoneAlbedo,
+		bumpMap: textures.stoneBump,
+		bumpScale: isObelisk ? .04 : arenaId === "glacier" ? .07 : .14,
+		color: isBastion ? theme.bastionTint : isObelisk ? theme.obeliskTint : theme.stoneTint,
+		emissive: new Color(isObelisk ? theme.obeliskEmissive : arenaId === "glacier" ? 3718648 : 16737314),
+		emissiveMap: isObelisk ? null : textures.crackedEmissive,
+		emissiveIntensity: isObelisk ? .78 : 0,
+		roughness: isObelisk ? .22 : arenaId === "glacier" ? .28 : .84,
+		metalness: isObelisk ? .45 : arenaId === "glacier" ? .22 : .08
+	});
+	const brassTrimMat = new MeshStandardMaterial({
+		color: arenaId === "glacier" ? 9684477 : arenaId === "foundry" ? 14251782 : 13606996,
+		roughness: .26,
+		metalness: .86
+	});
+	const darkCapMat = new MeshStandardMaterial({
+		color: arenaId === "glacier" ? 1981023 : 2498606,
+		roughness: .55,
+		metalness: .25
+	});
+	let crystalRing;
+	if (bp.kind === "pillar") {
+		const sides = arenaId === "glacier" ? 6 : 10;
+		const shaft = new Mesh(new CylinderGeometry(bp.width * .43, bp.width * .46, bp.height - .28, sides), mainMaterial);
+		shaft.position.y = bp.height * .5;
+		shaft.castShadow = !isSoftwareGl;
+		shaft.receiveShadow = true;
+		group.add(shaft);
+		const lowerRing = new Mesh(new CylinderGeometry(bp.width * .52, bp.width * .54, .18, 8), darkCapMat);
+		lowerRing.position.y = .09;
+		lowerRing.receiveShadow = true;
+		group.add(lowerRing);
+		const upperCapital = new Mesh(new CylinderGeometry(bp.width * .55, bp.width * .48, .2, 8), brassTrimMat);
+		upperCapital.position.y = bp.height - .1;
+		group.add(upperCapital);
+	} else if (bp.kind === "obelisk") {
+		const plinth = new Mesh(new CylinderGeometry(.68, .9, .75, 6), darkCapMat);
+		plinth.position.y = .375;
+		plinth.castShadow = !isSoftwareGl;
+		plinth.receiveShadow = true;
+		group.add(plinth);
+		const spire = new Mesh(new CylinderGeometry(.18, .56, bp.height - .95, 6), mainMaterial);
+		spire.position.y = .75 + (bp.height - .95) * .5;
+		spire.castShadow = !isSoftwareGl;
+		group.add(spire);
+		const tip = new Mesh(new ConeGeometry(.24, .55, 6), mainMaterial);
+		tip.position.y = bp.height - .05;
+		group.add(tip);
+		crystalRing = new Mesh(new TorusGeometry(.82, .06, 8, 20), brassTrimMat);
+		crystalRing.position.y = bp.height * .62;
+		group.add(crystalRing);
+	} else {
+		const body = new Mesh(new BoxGeometry(bp.width, bp.height - .18, bp.depth), mainMaterial);
+		body.position.y = (bp.height - .18) * .5;
+		body.castShadow = !isSoftwareGl;
+		body.receiveShadow = true;
+		group.add(body);
+		const cap = new Mesh(new BoxGeometry(bp.width + .14, .2, bp.depth + .12), isBastion ? brassTrimMat : darkCapMat);
+		cap.position.y = bp.height - .1;
+		cap.castShadow = !isSoftwareGl;
+		group.add(cap);
+		const leftClamp = new Mesh(new BoxGeometry(.22, bp.height * .72, bp.depth + .08), brassTrimMat);
+		leftClamp.position.set(-bp.width * .44, bp.height * .45, 0);
+		group.add(leftClamp);
+		const rightClamp = new Mesh(new BoxGeometry(.22, bp.height * .72, bp.depth + .08), brassTrimMat);
+		rightClamp.position.set(bp.width * .44, bp.height * .45, 0);
+		group.add(rightClamp);
+	}
+	return {
+		blueprint: bp,
+		group,
+		mainMaterial,
+		crystalRing,
+		hitFlash: 0,
+		baseY: bp.y
+	};
+}
+/**
+* Floating 3D Power-Up Relic Pedestal + Rotating Crystal Model.
+*/
+function buildPowerUpRelicMesh(id, kind, x, y, z) {
+	const palette = POWERUP_COLORS[kind];
+	const group = new Group();
+	group.position.set(x, y, z);
+	const padRing = new Mesh(new RingGeometry(.85, 1.12, 18), new MeshBasicMaterial({
+		color: palette.primary,
+		transparent: true,
+		opacity: .72,
+		side: 2,
+		depthWrite: false
+	}));
+	padRing.rotation.x = -Math.PI / 2;
+	padRing.position.y = .05;
+	group.add(padRing);
+	const core = new Mesh(kind === "aegis" ? new OctahedronGeometry(.46, 0) : kind === "overdrive" ? new IcosahedronGeometry(.44, 0) : kind === "aether" ? new ConeGeometry(.38, .92, 6) : new DodecahedronGeometry(.42, 0), new MeshStandardMaterial({
+		color: palette.secondary,
+		emissive: palette.primary,
+		emissiveIntensity: 2.2,
+		roughness: .15,
+		metalness: .45
+	}));
+	core.position.y = 1.35;
+	group.add(core);
+	const ring = new Mesh(new TorusGeometry(.68, .05, 8, 20), new MeshBasicMaterial({
+		color: palette.secondary,
+		transparent: true,
+		opacity: .85
+	}));
+	ring.position.y = 1.35;
+	group.add(ring);
+	return {
+		id,
+		kind,
+		group,
+		core,
+		ring,
+		baseY: y
+	};
+}
+/**
+* Composite 10-part Wizard 3D Avatar with floating nameplate, team/accent colors, charge orb, and ward dome.
+*/
+function buildWizardRig(textures, isSoftwareGl, accentHex = 14753096, nameLabel = "Wizard") {
+	const root = new Group();
+	const bodyGroup = new Group();
+	root.add(bodyGroup);
+	const shadowPlane = new Mesh(new PlaneGeometry(1.9, 1.9), new MeshBasicMaterial({
+		map: textures.contactShadow,
+		transparent: true,
+		depthWrite: false,
+		opacity: .65
+	}));
+	shadowPlane.rotation.x = -Math.PI / 2;
+	shadowPlane.position.y = .03;
+	root.add(shadowPlane);
+	const robeMat = new MeshStandardMaterial({
+		color: 2366773,
+		roughness: .86,
+		metalness: .08
+	});
+	const accentClothMat = new MeshStandardMaterial({
+		color: accentHex,
+		roughness: .64,
+		metalness: .18
+	});
+	const brassMat = new MeshStandardMaterial({
+		color: 14264407,
+		roughness: .22,
+		metalness: .9
+	});
+	const robe = new Mesh(new LatheGeometry([
+		new Vector2(.58, .04),
+		new Vector2(.46, .55),
+		new Vector2(.32, 1.05),
+		new Vector2(.41, 1.48),
+		new Vector2(.24, 1.62)
+	], 14), robeMat);
+	robe.castShadow = !isSoftwareGl;
+	robe.receiveShadow = true;
+	bodyGroup.add(robe);
+	const mantle = new Mesh(new CylinderGeometry(.28, .56, .52, 10, 1, true), accentClothMat);
+	mantle.position.y = 1.38;
+	mantle.material.side = 2;
+	bodyGroup.add(mantle);
+	const belt = new Mesh(new TorusGeometry(.34, .05, 8, 16), brassMat);
+	belt.rotation.x = Math.PI / 2;
+	belt.position.y = 1.04;
+	bodyGroup.add(belt);
+	const pauldronGeo = new BoxGeometry(.28, .16, .34);
+	const leftPauldron = new Mesh(pauldronGeo, brassMat);
+	leftPauldron.position.set(-.44, 1.54, 0);
+	leftPauldron.rotation.z = .28;
+	bodyGroup.add(leftPauldron);
+	const rightPauldron = new Mesh(pauldronGeo, brassMat);
+	rightPauldron.position.set(.44, 1.54, 0);
+	rightPauldron.rotation.z = -.28;
+	bodyGroup.add(rightPauldron);
+	const hoodGroup = new Group();
+	hoodGroup.position.set(0, 1.72, 0);
+	const cowl = new Mesh(new ConeGeometry(.33, .56, 8), robeMat);
+	cowl.position.y = .14;
+	cowl.rotation.x = -.18;
+	cowl.castShadow = !isSoftwareGl;
+	hoodGroup.add(cowl);
+	const faceMask = new Mesh(new SphereGeometry(.18, 12, 10), new MeshStandardMaterial({
+		color: 591631,
+		roughness: .9
+	}));
+	faceMask.position.set(0, .04, .06);
+	hoodGroup.add(faceMask);
+	const eyeMat = new MeshStandardMaterial({
+		color: 16762987,
+		emissive: 16743209,
+		emissiveIntensity: 2.6,
+		roughness: .2
+	});
+	const leftEye = new Mesh(new BoxGeometry(.075, .032, .04), eyeMat);
+	leftEye.position.set(-.07, .07, .22);
+	hoodGroup.add(leftEye);
+	const rightEye = new Mesh(new BoxGeometry(.075, .032, .04), eyeMat);
+	rightEye.position.set(.07, .07, .22);
+	hoodGroup.add(rightEye);
+	bodyGroup.add(hoodGroup);
+	const halo = new Mesh(new TorusGeometry(.54, .032, 8, 24), brassMat);
+	halo.position.set(0, 1.76, -.26);
+	bodyGroup.add(halo);
+	const buildHand = (side) => {
+		const h = new Group();
+		h.position.set(side * .55, 1.25, .34);
+		const cuff = new Mesh(new CylinderGeometry(.09, .11, .24, 8), brassMat);
+		cuff.rotation.x = Math.PI / 2;
+		h.add(cuff);
+		const focus = new Mesh(new OctahedronGeometry(.1, 0), new MeshStandardMaterial({
+			color: 16777215,
+			emissive: accentHex,
+			emissiveIntensity: 1.8,
+			roughness: .2
+		}));
+		focus.position.z = .16;
+		h.add(focus);
+		return h;
+	};
+	const leftHand = buildHand(-1);
+	const rightHand = buildHand(1);
+	bodyGroup.add(leftHand, rightHand);
+	const chargeOrbMat = new MeshStandardMaterial({
+		color: 16777215,
+		emissive: 16737326,
+		emissiveIntensity: 2.8,
+		roughness: .15,
+		transparent: true,
+		opacity: .92
+	});
+	const chargeOrb = new Mesh(new IcosahedronGeometry(.32, 1), chargeOrbMat);
+	chargeOrb.position.set(0, 1.32, .65);
+	chargeOrb.visible = false;
+	bodyGroup.add(chargeOrb);
+	const wardMat = new MeshPhysicalMaterial({
+		color: 8246268,
+		emissive: 3718648,
+		emissiveIntensity: 1.2,
+		roughness: .15,
+		metalness: .1,
+		transparent: true,
+		opacity: .38,
+		depthWrite: false,
+		side: 2
+	});
+	const wardMesh = new Mesh(new CylinderGeometry(.95, .95, 1.75, 6, 1, true), wardMat);
+	wardMesh.position.y = 1.1;
+	wardMesh.visible = false;
+	bodyGroup.add(wardMesh);
+	const hpBarGroup = new Group();
+	hpBarGroup.position.set(0, 2.52, 0);
+	const bgMesh = new Mesh(new PlaneGeometry(1.16, .12), new MeshBasicMaterial({
+		color: 1183258,
+		side: 2
+	}));
+	hpBarGroup.add(bgMesh);
+	const hpBarFillMat = new MeshBasicMaterial({
+		color: accentHex,
+		side: 2
+	});
+	const hpBarFill = new Mesh(new PlaneGeometry(1.1, .08), hpBarFillMat);
+	hpBarFill.position.z = .005;
+	hpBarGroup.add(hpBarFill);
+	root.add(hpBarGroup);
+	const nameSprite = new Sprite(new SpriteMaterial({
+		map: createNameplateTexture(nameLabel, accentHex),
+		transparent: true,
+		depthWrite: false
+	}));
+	nameSprite.position.set(0, 2.86, 0);
+	nameSprite.scale.set(1.65, .36, 1);
+	root.add(nameSprite);
+	return {
+		root,
+		bodyGroup,
+		halo,
+		leftHand,
+		rightHand,
+		chargeOrb,
+		chargeOrbMat,
+		wardMesh,
+		wardMat,
+		eyeMat,
+		robeMat,
+		accentClothMat,
+		hpBarFill,
+		hpBarFillMat,
+		hpBarGroup,
+		nameSprite
+	};
+}
+/**
+* First-Person Dual Arcane Gauntlets Viewmodel mounted to Camera.
+*/
+function buildFirstPersonHands() {
+	const root = new Group();
+	const obsidianMat = new MeshStandardMaterial({
+		color: 1906473,
+		roughness: .45,
+		metalness: .42
+	});
+	const goldMat = new MeshStandardMaterial({
+		color: 14725729,
+		roughness: .2,
+		metalness: .92
+	});
+	const leftGemMat = new MeshStandardMaterial({
+		color: 16777215,
+		emissive: 16737326,
+		emissiveIntensity: 2.2,
+		roughness: .2
+	});
+	const rightGemMat = new MeshStandardMaterial({
+		color: 16777215,
+		emissive: 15381256,
+		emissiveIntensity: 2.2,
+		roughness: .2
+	});
+	const buildGauntlet = (side, gemMat) => {
+		const g = new Group();
+		g.position.set(side * .44, -.34, -.68);
+		g.rotation.set(.24, side * -.26, side * .16);
+		const sleeve = new Mesh(new CylinderGeometry(.065, .088, .36, 8), obsidianMat);
+		sleeve.rotation.x = Math.PI / 2;
+		sleeve.position.z = .16;
+		g.add(sleeve);
+		const cuff = new Mesh(new TorusGeometry(.078, .015, 8, 16), goldMat);
+		cuff.position.z = .04;
+		g.add(cuff);
+		const palm = new Mesh(new BoxGeometry(.11, .055, .14), obsidianMat);
+		palm.position.set(0, .01, -.06);
+		g.add(palm);
+		for (let f = -1; f <= 1; f++) {
+			const finger = new Mesh(new BoxGeometry(.024, .024, .11), goldMat);
+			finger.position.set(f * .036, .025 + (f === 0 ? .01 : 0), -.155);
+			finger.rotation.x = .22;
+			g.add(finger);
+		}
+		const gem = new Mesh(new OctahedronGeometry(.042, 0), gemMat);
+		gem.position.set(side * -.05, .08, -.11);
+		g.add(gem);
+		const ring = new Mesh(new TorusGeometry(.115, .008, 6, 20), goldMat);
+		ring.position.set(0, .02, -.03);
+		g.add(ring);
+		return {
+			g,
+			ring
+		};
+	};
+	const left = buildGauntlet(-1, leftGemMat);
+	const right = buildGauntlet(1, rightGemMat);
+	root.add(left.g, right.g);
+	const chargeCoreMat = new MeshStandardMaterial({
+		color: 16777215,
+		emissive: 16737326,
+		emissiveIntensity: 3,
+		roughness: .1,
+		transparent: true,
+		opacity: .9
+	});
+	const chargeCore = new Mesh(new IcosahedronGeometry(.09, 1), chargeCoreMat);
+	chargeCore.position.set(0, -.18, -.78);
+	chargeCore.visible = false;
+	root.add(chargeCore);
+	const wardMat = new MeshPhysicalMaterial({
+		color: 12248829,
+		emissive: 3718648,
+		emissiveIntensity: 1.5,
+		roughness: .1,
+		metalness: .2,
+		transparent: true,
+		opacity: 0,
+		depthWrite: false,
+		side: 2
+	});
+	const wardShield = new Mesh(new CircleGeometry(.58, 6), wardMat);
+	wardShield.position.set(0, -.02, -.72);
+	wardShield.renderOrder = 10;
+	wardShield.visible = false;
+	root.add(wardShield);
+	return {
+		root,
+		leftHand: left.g,
+		rightHand: right.g,
+		leftRing: left.ring,
+		rightRing: right.ring,
+		leftGemMat,
+		rightGemMat,
+		chargeCore,
+		chargeCoreMat,
+		wardShield,
+		wardMat
+	};
+}
 // src/game/serverConfig.ts
 var STORAGE_KEY = "sanctum_arena_server_url";
 var DEFAULT_REMOTE_SERVER_URL = "https://ais-pre-elflqvkdemmzf2w6lr2cn3-1003096288053.asia-southeast1.run.app";
@@ -50558,6 +52002,372 @@ function buildApiUrl(path, serverBaseUrl) {
 	if (!base) return path;
 	return `${base}${path.startsWith("/") ? path : `/${path}`}`;
 }
+// src/game/spells.ts
+var RUNE_ORDER = [
+	"ignis",
+	"glacies",
+	"fulgur",
+	"terra",
+	"umbra"
+];
+var RUNE_META = {
+	ignis: {
+		id: "ignis",
+		label: "IGNIS",
+		title: "Ember Rune",
+		color: "#ff642e",
+		hex: 16737326,
+		trait: "Explosive blast & heavy stone demolition"
+	},
+	glacies: {
+		id: "glacies",
+		label: "GLACIES",
+		title: "Frost Rune",
+		color: "#38bdf8",
+		hex: 3718648,
+		trait: "High velocity piercing shards & chill slow"
+	},
+	fulgur: {
+		id: "fulgur",
+		label: "FULGUR",
+		title: "Storm Rune",
+		color: "#c084fc",
+		hex: 12616956,
+		trait: "Ultra-fast arc lance & shield shatter"
+	},
+	terra: {
+		id: "terra",
+		label: "TERRA",
+		title: "Earth Rune",
+		color: "#eab308",
+		hex: 15381256,
+		trait: "Seismic knockback & conjures stone cover"
+	},
+	umbra: {
+		id: "umbra",
+		label: "UMBRA",
+		title: "Void Rune",
+		color: "#ec4899",
+		hex: 15485081,
+		trait: "Gravity vortex pull & vitality siphon on hit"
+	}
+};
+var COMBO_TABLE = {
+	"ignis+ignis": {
+		name: "Cataclysm Meteor",
+		tagline: "Blazing fireball that blasts stone pillars to rubble",
+		damage: 28,
+		structureDamage: 62,
+		speed: 30,
+		blastRadius: 3.6,
+		manaCost: 24,
+		cooldown: .95,
+		knockback: 9,
+		slowDuration: 0,
+		burnDamage: 6
+	},
+	"glacies+ignis": {
+		name: "Thermal Shockwave",
+		tagline: "Flash-boiling frostfire orb that shatters brittle stone",
+		damage: 24,
+		structureDamage: 52,
+		speed: 35,
+		blastRadius: 3.4,
+		manaCost: 20,
+		cooldown: .8,
+		knockback: 8,
+		slowDuration: 1.5,
+		burnDamage: 4
+	},
+	"fulgur+ignis": {
+		name: "Solar Plasma Lance",
+		tagline: "Superheated lightning spear with searing impact",
+		damage: 26,
+		structureDamage: 40,
+		speed: 48,
+		blastRadius: 2.3,
+		manaCost: 22,
+		cooldown: .85,
+		knockback: 6,
+		slowDuration: 0,
+		burnDamage: 5,
+		isBeamLike: true
+	},
+	"ignis+terra": {
+		name: "Magma Siege Boulder",
+		tagline: "Molten monolith forged to demolish enemy fortresses",
+		damage: 26,
+		structureDamage: 84,
+		speed: 24,
+		blastRadius: 4.2,
+		manaCost: 26,
+		cooldown: 1.1,
+		knockback: 13,
+		slowDuration: 0,
+		burnDamage: 4
+	},
+	"ignis+umbra": {
+		name: "Eclipse Singularity",
+		tagline: "Blazing void core that drags rivals into scorching fire",
+		damage: 25,
+		structureDamage: 54,
+		speed: 31,
+		blastRadius: 4.1,
+		manaCost: 24,
+		cooldown: .96,
+		knockback: 2,
+		pullForce: 11,
+		lifeSteal: 5,
+		slowDuration: 0,
+		burnDamage: 5
+	},
+	"glacies+glacies": {
+		name: "Glacial Spear",
+		tagline: "Hyper-velocity crystal spike that chills rival movement",
+		damage: 22,
+		structureDamage: 30,
+		speed: 46,
+		blastRadius: 1.8,
+		manaCost: 16,
+		cooldown: .62,
+		knockback: 4,
+		slowDuration: 2.4,
+		burnDamage: 0,
+		isBeamLike: true
+	},
+	"fulgur+glacies": {
+		name: "Cryo-Arc Bolt",
+		tagline: "Crackling frost-storm pulse with rapid cadence",
+		damage: 20,
+		structureDamage: 28,
+		speed: 52,
+		blastRadius: 2.2,
+		manaCost: 17,
+		cooldown: .58,
+		knockback: 5,
+		slowDuration: 1.8,
+		burnDamage: 0,
+		isBeamLike: true
+	},
+	"glacies+terra": {
+		name: "Permafrost Hammer",
+		tagline: "Heavy crystalline slab that fractures walls & slows",
+		damage: 23,
+		structureDamage: 58,
+		speed: 29,
+		blastRadius: 3,
+		manaCost: 21,
+		cooldown: .9,
+		knockback: 11,
+		slowDuration: 2,
+		burnDamage: 0
+	},
+	"glacies+umbra": {
+		name: "Abyssal Frostbite",
+		tagline: "Void-chilled shard that snares foes & siphons vitality",
+		damage: 22,
+		structureDamage: 34,
+		speed: 42,
+		blastRadius: 2.7,
+		manaCost: 19,
+		cooldown: .74,
+		knockback: 2,
+		pullForce: 8,
+		lifeSteal: 7,
+		slowDuration: 2.2,
+		burnDamage: 0,
+		isBeamLike: true
+	},
+	"fulgur+fulgur": {
+		name: "Tempest Railbolt",
+		tagline: "Near-instant thunderbolt for surgical mid-air snipes",
+		damage: 23,
+		structureDamage: 32,
+		speed: 62,
+		blastRadius: 1.9,
+		manaCost: 19,
+		cooldown: .68,
+		knockback: 6,
+		slowDuration: 0,
+		burnDamage: 0,
+		isBeamLike: true
+	},
+	"fulgur+terra": {
+		name: "Magnetite Pulse",
+		tagline: "Kinetic storm-stone orb with massive knockback",
+		damage: 22,
+		structureDamage: 66,
+		speed: 33,
+		blastRadius: 3.5,
+		manaCost: 22,
+		cooldown: .92,
+		knockback: 16,
+		slowDuration: 0,
+		burnDamage: 0
+	},
+	"fulgur+umbra": {
+		name: "Voidstorm Lance",
+		tagline: "Lightning rift bolt that yanks targets out of cover",
+		damage: 23,
+		structureDamage: 38,
+		speed: 50,
+		blastRadius: 3,
+		manaCost: 21,
+		cooldown: .76,
+		knockback: 2,
+		pullForce: 12,
+		lifeSteal: 6,
+		slowDuration: 0,
+		burnDamage: 0,
+		isBeamLike: true
+	},
+	"terra+terra": {
+		name: "Raise Bastion",
+		tagline: "Erects a destructible runic stone wall & launches shockwave",
+		damage: 16,
+		structureDamage: 48,
+		speed: 26,
+		blastRadius: 2.6,
+		manaCost: 26,
+		cooldown: 1.8,
+		knockback: 12,
+		slowDuration: 0,
+		burnDamage: 0,
+		spawnsBastion: true
+	},
+	"terra+umbra": {
+		name: "Gravity Monolith",
+		tagline: "Collapsing void boulder that crushes walls & pulls rivals",
+		damage: 24,
+		structureDamage: 74,
+		speed: 27,
+		blastRadius: 4.3,
+		manaCost: 25,
+		cooldown: 1.05,
+		knockback: 3,
+		pullForce: 15,
+		lifeSteal: 6,
+		slowDuration: 1,
+		burnDamage: 0
+	},
+	"umbra+umbra": {
+		name: "Soul Siphon Vortex",
+		tagline: "Pure void singularity that drags wizards inward & heals caster",
+		damage: 21,
+		structureDamage: 40,
+		speed: 36,
+		blastRadius: 4.5,
+		manaCost: 23,
+		cooldown: .92,
+		knockback: 0,
+		pullForce: 17,
+		lifeSteal: 11,
+		slowDuration: 1.2,
+		burnDamage: 0
+	}
+};
+function getComboKey(a, b) {
+	return a <= b ? `${a}+${b}` : `${b}+${a}`;
+}
+function computeSpell(recipe) {
+	const base = COMBO_TABLE[getComboKey(recipe.runeA, recipe.runeB)] ?? COMBO_TABLE["ignis+ignis"];
+	const metaA = RUNE_META[recipe.runeA] ?? RUNE_META.ignis;
+	const metaB = RUNE_META[recipe.runeB] ?? RUNE_META.ignis;
+	let damage = base.damage;
+	let structureDamage = base.structureDamage;
+	let speed = base.speed;
+	let blastRadius = base.blastRadius;
+	let manaCost = base.manaCost;
+	let cooldown = base.cooldown;
+	let gravity = 0;
+	let projectileRadius = .28;
+	let isBeamLike = Boolean(base.isBeamLike);
+	let isNova = false;
+	let knockback = base.knockback;
+	if (recipe.shape === "lance") {
+		speed *= 1.32;
+		blastRadius *= .72;
+		damage *= 1.06;
+		projectileRadius = .19;
+		isBeamLike = true;
+	} else if (recipe.shape === "mortar") {
+		speed *= .72;
+		gravity = 16.5;
+		blastRadius *= 1.38;
+		structureDamage *= 1.32;
+		projectileRadius = .36;
+		isBeamLike = false;
+	} else if (recipe.shape === "nova") {
+		isNova = true;
+		isBeamLike = false;
+		speed = 0;
+		gravity = 0;
+		blastRadius = Math.max(7.2, base.blastRadius * 2.15);
+		damage *= .94;
+		structureDamage *= 1.15;
+		knockback = Math.max(12, knockback * 1.25);
+		cooldown *= 1.18;
+		manaCost = Math.round(manaCost * 1.1);
+	} else gravity = 1.6;
+	if (recipe.augment === "overcharge") {
+		damage *= 1.28;
+		manaCost = Math.round(manaCost * 1.18);
+	} else if (recipe.augment === "swiftcast") {
+		cooldown *= .74;
+		speed *= 1.22;
+	} else if (recipe.augment === "siege") {
+		structureDamage *= 1.85;
+		blastRadius *= 1.25;
+	}
+	return {
+		recipe,
+		name: base.name,
+		tagline: base.tagline,
+		primaryColor: metaA.color,
+		secondaryColor: metaB.color,
+		primaryHex: metaA.hex,
+		secondaryHex: metaB.hex,
+		damage: Math.round(damage),
+		structureDamage: Math.round(structureDamage),
+		speed,
+		blastRadius,
+		manaCost: Math.round(manaCost),
+		cooldown,
+		gravity,
+		projectileRadius,
+		knockback,
+		pullForce: base.pullForce ?? 0,
+		lifeSteal: base.lifeSteal ?? 0,
+		slowDuration: base.slowDuration,
+		burnDamage: base.burnDamage,
+		spawnsBastion: Boolean(base.spawnsBastion),
+		isBeamLike,
+		isNova
+	};
+}
+var DEFAULT_GRIMOIRE = [
+	{
+		id: "slot-1",
+		runeA: "ignis",
+		runeB: "terra",
+		shape: "orb",
+		augment: "siege"
+	},
+	{
+		id: "slot-2",
+		runeA: "fulgur",
+		runeB: "glacies",
+		shape: "lance",
+		augment: "swiftcast"
+	},
+	{
+		id: "slot-3",
+		runeA: "umbra",
+		runeB: "ignis",
+		shape: "nova",
+		augment: "overcharge"
+	}
+];
 // src/game/textures.ts
 function createCanvas(w, h) {
 	const c = document.createElement("canvas");
@@ -50771,25 +52581,51 @@ function buildProceduralTextures(maxAniso) {
 // src/game/engine.ts
 var _v1 = new Vector3();
 var _v2 = new Vector3();
-new Vector3();
 var _fwd = new Vector3();
 var _right = new Vector3();
 var _mat4 = new Matrix4();
 var _quat = new Quaternion();
 var _euler = new Euler(0, 0, 0, "YXZ");
 var _scale = new Vector3();
-new Color();
+var _tmpColor = new Color();
+var FFA_SLOT_ACCENTS = [
+	14753096,
+	3718648,
+	11032055,
+	1096065
+];
+var TEAM_ACCENTS = [16096779, 3718648];
+var POWERUP_KINDS = [
+	"overdrive",
+	"aegis",
+	"aether",
+	"zephyr"
+];
+var EVENT_KINDS = [
+	"low_gravity",
+	"meteor_storm",
+	"mana_overcharge",
+	"sanctum_quake"
+];
 var SanctumEngine = class {
 	constructor(container, callbacks) {
+		this.baseSkyColor = new Color(1906731);
+		this.baseFogColor = new Color(1906731);
+		this.arenaId = "sanctum";
 		this.braziers = [];
 		this.floaters = [];
+		this.remoteWizards = /* @__PURE__ */ new Map();
 		this.destructibles = /* @__PURE__ */ new Map();
+		this.powerups = /* @__PURE__ */ new Map();
 		this.projectiles = [];
-		this.debrisCount = 110;
+		this.activeNovas = [];
+		this.activeMeteors = [];
+		this.debrisCount = 120;
 		this.debrisPool = [];
-		this.particleCount = 260;
+		this.particleCount = 280;
 		this.particlePool = [];
 		this.flashes = [];
+		this.particleScale = 1;
 		this.frameId = 0;
 		this.disposed = false;
 		this.lastTime = 0;
@@ -50800,19 +52636,35 @@ var SanctumEngine = class {
 		this.recoilKick = 0;
 		this.phase = "title";
 		this.mode = "solo";
+		this.lanMode = "ffa";
+		this.eventsEnabled = true;
 		this.roundsToWin = 3;
 		this.roundNumber = 1;
 		this.playerRounds = 0;
 		this.rivalRounds = 0;
+		this.teamRounds = [0, 0];
 		this.roundTimer = 120;
 		this.roundResetCountdown = 0;
 		this.roundWinner = null;
 		this.matchWinner = null;
+		this.roundWinnerLabel = null;
+		this.matchWinnerLabel = null;
 		this.blocksDestroyed = 0;
 		this.totalInitialBlocks = 0;
 		this.parryCount = 0;
 		this.feedCounter = 1;
 		this.feed = [];
+		this.activeEvent = null;
+		this.soloPowerupTimer = 10;
+		this.soloEventTimer = 22;
+		this.soloMeteorSpawnAccum = 0;
+		this.quakeShakeAccum = 0;
+		this.soloRelicSeq = 1;
+		this.buffs = {
+			overdrive: 0,
+			aether: 0,
+			zephyr: 0
+		};
 		this.grimoire = [
 			{ ...DEFAULT_GRIMOIRE[0] },
 			{ ...DEFAULT_GRIMOIRE[1] },
@@ -50829,7 +52681,12 @@ var SanctumEngine = class {
 			0,
 			0
 		];
-		this.playerPos = new Vector3(0, .52, 18.5);
+		this.selfName = "You";
+		this.selfAlive = true;
+		this.selfTeam = 0;
+		this.selfKills = 0;
+		this.isHost = false;
+		this.playerPos = new Vector3(0, .52, 18.8);
 		this.playerVel = new Vector3();
 		this.playerYaw = 0;
 		this.playerPitch = 0;
@@ -50839,6 +52696,10 @@ var SanctumEngine = class {
 		this.lookDeadzone = 2;
 		this.lookSmoothing = .35;
 		this.invertY = false;
+		this.hapticsEnabled = true;
+		this.gyroEnabled = false;
+		this.gyroSensitivity = 1;
+		this.graphicsQuality = "high";
 		this.playerHeight = 1.72;
 		this.playerRadius = .55;
 		this.onGround = true;
@@ -50846,6 +52707,8 @@ var SanctumEngine = class {
 		this.jumpBufferTimer = 0;
 		this.playerHp = 100;
 		this.playerMaxHp = 100;
+		this.playerShield = 0;
+		this.playerMaxShield = 50;
 		this.playerMana = 100;
 		this.playerMaxMana = 100;
 		this.playerSlowTimer = 0;
@@ -50866,21 +52729,7 @@ var SanctumEngine = class {
 		this.hitMarkerTimer = 0;
 		this.parryBannerTimer = 0;
 		this.damageFlash = 0;
-		this.rivalId = null;
-		this.rivalName = "Archmage Valen";
-		this.rivalConnected = true;
-		this.rivalPos = new Vector3(0, .52, -18.5);
-		this.rivalTargetPos = new Vector3(0, .52, -18.5);
-		this.rivalVel = new Vector3();
-		this.rivalYaw = Math.PI;
-		this.rivalTargetYaw = Math.PI;
-		this.rivalHp = 100;
-		this.rivalMaxHp = 100;
-		this.rivalWarding = false;
-		this.rivalCharging = 0;
-		this.rivalActiveRune = "ignis";
-		this.rivalSlowTimer = 0;
-		this.rivalHitFlash = 0;
+		this.soloAiId = "ai_valen";
 		this.aiStrafeDir = 1;
 		this.aiStrafeTimer = 1.6;
 		this.aiCastCooldown = 1.8;
@@ -50903,6 +52752,7 @@ var SanctumEngine = class {
 		this.lanSyncAccum = 0;
 		this.pingMs = 0;
 		this.pingTimer = 0;
+		this.lastGyroTime = 0;
 		this.tick = () => {
 			if (this.disposed) return;
 			const now = performance.now();
@@ -50915,6 +52765,41 @@ var SanctumEngine = class {
 			this.renderer.render(this.scene, this.camera);
 			if (this.isSoftwareGl) this.afterDraw(this.tick);
 			else this.frameId = requestAnimationFrame(this.tick);
+		};
+		this.onDeviceMotion = (e) => {
+			if (!this.gyroEnabled || this.phase !== "playing" || !this.selfAlive) return;
+			const rate = e.rotationRate;
+			if (!rate) return;
+			const now = performance.now();
+			const dt = this.lastGyroTime > 0 ? Math.min(.05, (now - this.lastGyroTime) / 1e3) : .016;
+			this.lastGyroTime = now;
+			const angle = typeof screen !== "undefined" && screen.orientation ? screen.orientation.angle : 0;
+			const degToRad = Math.PI / 180;
+			const rawAlpha = (rate.alpha ?? 0) * degToRad;
+			const rawBeta = (rate.beta ?? 0) * degToRad;
+			const rawGamma = (rate.gamma ?? 0) * degToRad;
+			let yawRate = rawBeta;
+			let pitchRate = rawAlpha;
+			if (angle === 90) {
+				yawRate = rawAlpha;
+				pitchRate = -rawBeta;
+			} else if (angle === 270 || angle === -90) {
+				yawRate = -rawAlpha;
+				pitchRate = rawBeta;
+			} else {
+				yawRate = rawGamma;
+				pitchRate = rawAlpha;
+			}
+			const scale = .72 * this.gyroSensitivity;
+			const ySign = this.invertY ? -1 : 1;
+			this.targetYaw += MathUtils.clamp(yawRate * dt * scale, -.14, .14);
+			this.targetPitch = MathUtils.clamp(this.targetPitch + MathUtils.clamp(pitchRate * dt * scale * ySign, -.14, .14), -Math.PI * .44, Math.PI * .44);
+		};
+		this.onContextLost = (e) => {
+			e.preventDefault();
+		};
+		this.onContextRestored = () => {
+			this.applyGraphicsQuality();
 		};
 		this.onKeyDown = (e) => {
 			if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -50952,7 +52837,7 @@ var SanctumEngine = class {
 			this.emitHud();
 		};
 		this.onMouseMove = (e) => {
-			if (this.phase !== "playing") return;
+			if (this.phase !== "playing" || !this.selfAlive) return;
 			const ySign = this.invertY ? -1 : 1;
 			if (this.pointerLocked) {
 				const sens = .0022 * this.lookSensitivity;
@@ -50977,7 +52862,7 @@ var SanctumEngine = class {
 			}
 		};
 		this.onMouseDown = (e) => {
-			if (this.phase !== "playing") return;
+			if (this.phase !== "playing" || !this.selfAlive) return;
 			if (e.target !== this.renderer.domElement) return;
 			sanctumAudio.unlock();
 			if (!this.pointerLocked) {
@@ -51042,8 +52927,6 @@ var SanctumEngine = class {
 		this.renderer.outputColorSpace = SRGBColorSpace;
 		this.renderer.toneMapping = 4;
 		this.renderer.toneMappingExposure = 1.12;
-		const maxDpr = typeof window !== "undefined" && ("ontouchstart" in window || navigator.maxTouchPoints > 0) ? 1.5 : 2;
-		this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, maxDpr));
 		this.renderer.shadowMap.enabled = !this.isSoftwareGl;
 		this.renderer.shadowMap.type = 2;
 		this.renderer.setSize(this.container.clientWidth || window.innerWidth, this.container.clientHeight || window.innerHeight);
@@ -51052,9 +52935,11 @@ var SanctumEngine = class {
 		this.renderer.domElement.style.height = "100%";
 		this.container.appendChild(this.renderer.domElement);
 		this.scene = new Scene();
-		const horizonHex = 1906731;
-		this.scene.background = new Color(horizonHex);
-		this.scene.fog = new FogExp2(horizonHex, .0115);
+		const theme = ARENA_THEMES[this.arenaId];
+		this.baseSkyColor.setHex(theme.skyHex);
+		this.baseFogColor.setHex(theme.fogHex);
+		this.scene.background = this.baseSkyColor.clone();
+		this.scene.fog = new FogExp2(theme.fogHex, theme.fogDensity);
 		const pmrem = new PMREMGenerator(this.renderer);
 		this.scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
 		pmrem.dispose();
@@ -51062,29 +52947,31 @@ var SanctumEngine = class {
 		this.scene.add(this.camera);
 		const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
 		this.textures = buildProceduralTextures(maxAniso);
+		this.applyGraphicsQuality();
 	}
 	initLighting() {
-		const hemi = new HemisphereLight(10204392, 6045230, .92);
-		hemi.position.set(0, 45, 0);
-		this.scene.add(hemi);
-		const sun = new DirectionalLight(16764820, 2.25);
-		sun.position.set(28, 42, 22);
-		sun.castShadow = !this.isSoftwareGl;
-		sun.shadow.mapSize.width = 1024;
-		sun.shadow.mapSize.height = 1024;
-		sun.shadow.camera.near = 10;
-		sun.shadow.camera.far = 110;
+		const theme = ARENA_THEMES[this.arenaId];
+		this.hemiLight = new HemisphereLight(theme.hemiSky, theme.hemiGround, .92);
+		this.hemiLight.position.set(0, 45, 0);
+		this.scene.add(this.hemiLight);
+		this.sunLight = new DirectionalLight(theme.sunColor, theme.sunIntensity);
+		this.sunLight.position.set(28, 42, 22);
+		this.sunLight.castShadow = !this.isSoftwareGl && this.graphicsQuality !== "low";
+		this.sunLight.shadow.mapSize.width = 1024;
+		this.sunLight.shadow.mapSize.height = 1024;
+		this.sunLight.shadow.camera.near = 10;
+		this.sunLight.shadow.camera.far = 110;
 		const d = 30;
-		sun.shadow.camera.left = -30;
-		sun.shadow.camera.right = d;
-		sun.shadow.camera.top = d;
-		sun.shadow.camera.bottom = -30;
-		sun.shadow.bias = -5e-4;
-		sun.shadow.normalBias = .025;
-		this.scene.add(sun);
-		const rim = new DirectionalLight(8162559, .85);
-		rim.position.set(-28, 18, -26);
-		this.scene.add(rim);
+		this.sunLight.shadow.camera.left = -30;
+		this.sunLight.shadow.camera.right = d;
+		this.sunLight.shadow.camera.top = d;
+		this.sunLight.shadow.camera.bottom = -30;
+		this.sunLight.shadow.bias = -5e-4;
+		this.sunLight.shadow.normalBias = .025;
+		this.scene.add(this.sunLight);
+		this.rimLight = new DirectionalLight(theme.rimColor, theme.rimIntensity);
+		this.rimLight.position.set(-28, 18, -26);
+		this.scene.add(this.rimLight);
 		for (let i = 0; i < 3; i++) {
 			const light = new PointLight(16742195, 0, 14, 2);
 			light.position.set(0, -50, 0);
@@ -51154,7 +53041,7 @@ var SanctumEngine = class {
 		this.scene.add(this.particleMesh);
 	}
 	initWorldAndActors() {
-		const env = buildSanctumEnvironment(this.textures, this.isSoftwareGl);
+		const env = buildSanctumEnvironment(this.textures, this.isSoftwareGl, this.arenaId);
 		this.arenaGroup = env.group;
 		this.braziers = env.braziers;
 		this.floaters = env.floaters;
@@ -51163,13 +53050,68 @@ var SanctumEngine = class {
 		this.camera.add(this.fpHands.root);
 		this.fpHands.root.visible = false;
 		this.syncHandGems();
-		this.rivalRig = buildWizardRig(this.textures, this.isSoftwareGl, 14753096);
-		this.rivalRig.root.position.copy(this.rivalPos);
-		this.scene.add(this.rivalRig.root);
-		this.rebuildDestructibles(createInitialArenaBlocks());
+		this.ensureSoloAiWizard();
+		this.rebuildDestructibles(createInitialArenaBlocks(this.arenaId));
+	}
+	applyArenaTheme(arenaId) {
+		const theme = ARENA_THEMES[arenaId];
+		this.baseSkyColor.setHex(theme.skyHex);
+		this.baseFogColor.setHex(theme.fogHex);
+		this.scene.background = this.baseSkyColor.clone();
+		this.scene.fog = new FogExp2(theme.fogHex, theme.fogDensity);
+		this.hemiLight.color.setHex(theme.hemiSky);
+		this.hemiLight.groundColor.setHex(theme.hemiGround);
+		this.sunLight.color.setHex(theme.sunColor);
+		this.sunLight.intensity = theme.sunIntensity;
+		this.rimLight.color.setHex(theme.rimColor);
+		this.rimLight.intensity = theme.rimIntensity;
+	}
+	applyGraphicsQuality() {
+		const isTouchDevice = typeof window !== "undefined" && ("ontouchstart" in window || navigator.maxTouchPoints > 0);
+		const nativeDpr = window.devicePixelRatio || 1;
+		if (this.isSoftwareGl) {
+			this.renderer.setPixelRatio(1);
+			this.renderer.shadowMap.enabled = false;
+			this.particleScale = .5;
+			return;
+		}
+		if (this.graphicsQuality === "low") {
+			this.renderer.setPixelRatio(.85);
+			this.renderer.shadowMap.enabled = false;
+			if (this.sunLight) this.sunLight.castShadow = false;
+			this.particleScale = .45;
+		} else if (this.graphicsQuality === "medium") {
+			this.renderer.setPixelRatio(Math.min(nativeDpr, 1.2));
+			this.renderer.shadowMap.enabled = true;
+			if (this.sunLight) this.sunLight.castShadow = true;
+			this.particleScale = .75;
+		} else {
+			this.renderer.setPixelRatio(Math.min(nativeDpr, isTouchDevice ? 1.65 : 2));
+			this.renderer.shadowMap.enabled = true;
+			if (this.sunLight) this.sunLight.castShadow = true;
+			this.particleScale = 1;
+		}
+	}
+	rebuildArenaEnvironment(arenaId) {
+		const sanitized = sanitizeArenaId(arenaId);
+		if (this.arenaId === sanitized && this.arenaGroup) return;
+		this.arenaId = sanitized;
+		if (this.arenaGroup) {
+			this.scene.remove(this.arenaGroup);
+			disposeObject3D(this.arenaGroup);
+		}
+		this.applyArenaTheme(sanitized);
+		const env = buildSanctumEnvironment(this.textures, this.isSoftwareGl, sanitized);
+		this.arenaGroup = env.group;
+		this.braziers = env.braziers;
+		this.floaters = env.floaters;
+		this.scene.add(this.arenaGroup);
 	}
 	rebuildDestructibles(blueprints) {
-		for (const vis of this.destructibles.values()) this.scene.remove(vis.group);
+		for (const vis of this.destructibles.values()) {
+			this.scene.remove(vis.group);
+			disposeObject3D(vis.group);
+		}
 		this.destructibles.clear();
 		this.blocksDestroyed = 0;
 		this.totalInitialBlocks = blueprints.length;
@@ -51178,7 +53120,7 @@ var SanctumEngine = class {
 				this.blocksDestroyed += 1;
 				continue;
 			}
-			const vis = buildDestructibleBlockMesh(bp, this.textures, this.isSoftwareGl);
+			const vis = buildDestructibleBlockMesh(bp, this.textures, this.isSoftwareGl, this.arenaId);
 			this.updateBlockDamageVisual(vis);
 			this.destructibles.set(bp.id, vis);
 			this.scene.add(vis.group);
@@ -51186,12 +53128,143 @@ var SanctumEngine = class {
 	}
 	spawnSingleDestructible(bp) {
 		if (this.destructibles.has(bp.id)) return;
-		const vis = buildDestructibleBlockMesh(bp, this.textures, this.isSoftwareGl);
+		const vis = buildDestructibleBlockMesh(bp, this.textures, this.isSoftwareGl, this.arenaId);
 		vis.group.position.y = bp.y - bp.height;
 		this.destructibles.set(bp.id, vis);
 		this.scene.add(vis.group);
 		this.spawnBurst(bp.x, bp.y + .5, bp.z, 15381256, 18, 5.5);
 		sanctumAudio.playCast("terra", .4);
+	}
+	clearPowerups() {
+		for (const vis of this.powerups.values()) {
+			this.scene.remove(vis.group);
+			disposeObject3D(vis.group);
+		}
+		this.powerups.clear();
+	}
+	spawnPowerupVisual(p) {
+		if (!p.active || this.powerups.has(p.id)) return;
+		const y = Number.isFinite(p.y) ? p.y : groundHeightAt(p.x, p.z, this.arenaId);
+		const vis = buildPowerUpRelicMesh(p.id, p.kind, p.x, y, p.z);
+		this.powerups.set(p.id, vis);
+		this.scene.add(vis.group);
+		this.spawnBurst(p.x, y + 1.1, p.z, POWERUP_COLORS[p.kind].primary, 14, 4.5);
+	}
+	removePowerupVisual(id) {
+		const vis = this.powerups.get(id);
+		if (!vis) return;
+		this.scene.remove(vis.group);
+		disposeObject3D(vis.group);
+		this.powerups.delete(id);
+	}
+	clearRemoteWizards() {
+		for (const w of this.remoteWizards.values()) {
+			this.scene.remove(w.rig.root);
+			disposeObject3D(w.rig.root);
+		}
+		this.remoteWizards.clear();
+	}
+	getAccentColor(slotIndex, team) {
+		if (this.mode === "lan" && this.lanMode === "teams") return TEAM_ACCENTS[team];
+		return FFA_SLOT_ACCENTS[slotIndex % FFA_SLOT_ACCENTS.length];
+	}
+	upsertRemoteWizard(data) {
+		const accent = this.getAccentColor(data.slotIndex, data.team);
+		const existing = this.remoteWizards.get(data.id);
+		if (existing) {
+			const needsLabelRefresh = existing.name !== data.name || existing.team !== data.team;
+			existing.name = data.name;
+			existing.slotIndex = data.slotIndex;
+			existing.team = data.team;
+			existing.pos.set(data.x, data.y, data.z);
+			existing.targetPos.set(data.x, data.y, data.z);
+			existing.yaw = data.yaw;
+			existing.targetYaw = data.yaw;
+			existing.hp = data.hp;
+			existing.maxHp = data.maxHp;
+			existing.shield = data.shield ?? 0;
+			existing.alive = data.alive ?? data.hp > 0;
+			existing.roundsWon = data.roundsWon ?? existing.roundsWon;
+			existing.kills = data.kills ?? existing.kills;
+			existing.isHost = Boolean(data.isHost);
+			existing.rig.root.position.copy(existing.pos);
+			existing.rig.root.visible = existing.alive;
+			if (needsLabelRefresh) updateWizardNameplate(existing.rig, existing.name, accent);
+			return existing;
+		}
+		const rig = buildWizardRig(this.textures, this.isSoftwareGl, accent, data.name);
+		rig.root.position.set(data.x, data.y, data.z);
+		rig.root.visible = data.alive ?? data.hp > 0;
+		this.scene.add(rig.root);
+		const actor = {
+			id: data.id,
+			name: data.name,
+			slotIndex: data.slotIndex,
+			team: data.team,
+			pos: new Vector3(data.x, data.y, data.z),
+			targetPos: new Vector3(data.x, data.y, data.z),
+			vel: new Vector3(),
+			yaw: data.yaw,
+			targetYaw: data.yaw,
+			hp: data.hp,
+			maxHp: data.maxHp,
+			shield: data.shield ?? 0,
+			alive: data.alive ?? data.hp > 0,
+			warding: false,
+			charging: 0,
+			activeRune: "ignis",
+			roundsWon: data.roundsWon ?? 0,
+			kills: data.kills ?? 0,
+			isHost: Boolean(data.isHost),
+			slowTimer: 0,
+			hitFlash: 0,
+			rig
+		};
+		this.remoteWizards.set(data.id, actor);
+		return actor;
+	}
+	ensureSoloAiWizard() {
+		const sp = SPAWN_POINTS[1];
+		return this.upsertRemoteWizard({
+			id: this.soloAiId,
+			name: "Archmage Valen",
+			slotIndex: 0,
+			team: 1,
+			x: sp.x,
+			y: groundHeightAt(sp.x, sp.z, this.arenaId),
+			z: sp.z,
+			yaw: sp.yaw,
+			hp: 100,
+			maxHp: 100,
+			shield: 0,
+			alive: true,
+			roundsWon: this.rivalRounds,
+			kills: 0,
+			isHost: false
+		});
+	}
+	setArena(arenaId) {
+		const sanitized = sanitizeArenaId(arenaId);
+		this.rebuildArenaEnvironment(sanitized);
+		if (this.phase === "title") {
+			this.rebuildDestructibles(createInitialArenaBlocks(sanitized));
+			const ai = this.remoteWizards.get(this.soloAiId);
+			if (ai) {
+				ai.pos.set(0, groundHeightAt(0, -10, sanitized), -10);
+				ai.targetPos.copy(ai.pos);
+				ai.rig.root.position.copy(ai.pos);
+			}
+		}
+		this.emitHud();
+	}
+	setEventsEnabled(enabled) {
+		this.eventsEnabled = Boolean(enabled);
+		if (!this.eventsEnabled) {
+			this.activeEvent = null;
+			this.clearPowerups();
+			this.clearMeteors();
+		}
+		this.emitHud();
 	}
 	setGrimoire(recipes) {
 		this.grimoire = [
@@ -51210,28 +53283,40 @@ var SanctumEngine = class {
 	getGrimoire() {
 		return this.grimoire;
 	}
-	startSoloMatch() {
+	startSoloMatch(arenaId, eventsEnabled) {
 		this.disconnectLan();
 		sanctumAudio.unlock();
+		if (arenaId) this.rebuildArenaEnvironment(arenaId);
+		if (typeof eventsEnabled === "boolean") this.eventsEnabled = eventsEnabled;
 		this.mode = "solo";
-		this.rivalName = "Archmage Valen";
-		this.rivalConnected = true;
+		this.lanMode = "ffa";
+		this.selfName = "You";
+		this.selfTeam = 0;
+		this.selfAlive = true;
+		this.selfKills = 0;
+		this.isHost = true;
 		this.roundNumber = 1;
 		this.playerRounds = 0;
 		this.rivalRounds = 0;
+		this.teamRounds = [0, 0];
 		this.parryCount = 0;
 		this.matchWinner = null;
+		this.roundWinnerLabel = null;
+		this.matchWinnerLabel = null;
 		this.feed = [];
+		this.clearRemoteWizards();
+		this.ensureSoloAiWizard();
 		this.resetRoundEntities(0);
 		this.phase = "playing";
 		this.fpHands.root.visible = true;
-		this.pushFeed("Duel begun — Parry or shatter cover to break Valen!", "#f59e0b");
+		this.pushFeed("Duel begun — Parry, shatter cover, or claim relics!", "#f59e0b");
 		this.requestPointerLockSafe();
 		this.emitHud();
 	}
-	connectLan(action, wizardName, code, serverUrl) {
+	connectLan(action, wizardName, code, serverUrl, opts) {
 		this.disconnectLan();
 		sanctumAudio.unlock();
+		this.selfName = wizardName.trim() || "Archmage";
 		const wsUrl = buildWsUrl(serverUrl);
 		try {
 			const ws = new WebSocket(wsUrl);
@@ -51239,8 +53324,11 @@ var SanctumEngine = class {
 			ws.onopen = () => {
 				ws.send(JSON.stringify({
 					type: action === "host" ? "room:host" : "room:join",
-					name: wizardName || "Archmage",
-					code: code ?? ""
+					name: this.selfName,
+					code: code ?? "",
+					arenaId: opts?.arenaId ?? this.arenaId,
+					lanMode: opts?.lanMode ?? this.lanMode,
+					eventsEnabled: opts?.eventsEnabled ?? this.eventsEnabled
 				}));
 			};
 			ws.onmessage = (ev) => {
@@ -51256,7 +53344,6 @@ var SanctumEngine = class {
 			ws.onclose = () => {
 				if (this.mode === "lan" && this.phase !== "title") {
 					this.pushFeed("Disconnected from LAN sanctum.", "#f87171");
-					this.rivalConnected = false;
 					this.emitHud();
 				}
 				this.callbacks.onLanStatus?.({
@@ -51272,6 +53359,19 @@ var SanctumEngine = class {
 			});
 		}
 	}
+	updateLanConfig(cfg) {
+		if (this.mode !== "lan" || !this.isHost || this.ws?.readyState !== WebSocket.OPEN) return;
+		this.ws.send(JSON.stringify({
+			type: "room:config",
+			arenaId: cfg.arenaId ?? this.arenaId,
+			lanMode: cfg.lanMode ?? this.lanMode,
+			eventsEnabled: cfg.eventsEnabled ?? this.eventsEnabled
+		}));
+	}
+	swapLanTeam() {
+		if (this.mode !== "lan" || this.lanMode !== "teams" || this.ws?.readyState !== WebSocket.OPEN) return;
+		this.ws.send(JSON.stringify({ type: "room:swap_team" }));
+	}
 	disconnectLan() {
 		if (this.ws) {
 			try {
@@ -51281,18 +53381,31 @@ var SanctumEngine = class {
 		}
 		this.roomCode = null;
 		this.selfLanId = null;
-		this.rivalId = null;
+		this.isHost = false;
 	}
 	returnToTitle() {
 		this.disconnectLan();
 		this.exitPointerLockSafe();
 		this.phase = "title";
+		this.mode = "solo";
 		this.fpHands.root.visible = false;
 		this.clearProjectiles();
-		this.rebuildDestructibles(createInitialArenaBlocks());
-		this.rivalRig.root.visible = true;
-		this.rivalPos.set(0, groundHeightAt(0, -10), -10);
-		this.rivalRig.root.position.copy(this.rivalPos);
+		this.clearNovas();
+		this.clearMeteors();
+		this.clearPowerups();
+		this.activeEvent = null;
+		this.buffs = {
+			overdrive: 0,
+			aether: 0,
+			zephyr: 0
+		};
+		this.applyArenaTheme(this.arenaId);
+		this.rebuildDestructibles(createInitialArenaBlocks(this.arenaId));
+		this.clearRemoteWizards();
+		const ai = this.ensureSoloAiWizard();
+		ai.pos.set(0, groundHeightAt(0, -10, this.arenaId), -10);
+		ai.targetPos.copy(ai.pos);
+		ai.rig.root.position.copy(ai.pos);
 		this.emitHud();
 	}
 	setPaused(paused) {
@@ -51307,7 +53420,7 @@ var SanctumEngine = class {
 	}
 	requestRematch() {
 		if (this.mode === "lan" && this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ type: "room:rematch" }));
-		else this.startSoloMatch();
+		else this.startSoloMatch(this.arenaId, this.eventsEnabled);
 	}
 	selectSlot(index) {
 		if (index < 0 || index > 2) return;
@@ -51337,12 +53450,21 @@ var SanctumEngine = class {
 		this.lookSmoothing = MathUtils.clamp(opts.smoothing, 0, 1);
 		this.invertY = Boolean(opts.invertY);
 	}
+	setDeviceSettings(opts) {
+		this.hapticsEnabled = Boolean(opts.hapticsEnabled);
+		this.gyroEnabled = Boolean(opts.gyroEnabled);
+		this.gyroSensitivity = MathUtils.clamp(opts.gyroSensitivity, .2, 2.5);
+		if (this.graphicsQuality !== opts.graphicsQuality) {
+			this.graphicsQuality = opts.graphicsQuality;
+			this.applyGraphicsQuality();
+		}
+	}
 	setTouchMove(nx, ny) {
 		this.touchMoveX = MathUtils.clamp(nx, -1, 1);
 		this.touchMoveY = MathUtils.clamp(ny, -1, 1);
 	}
 	addTouchLook(dx, dy) {
-		if (this.phase !== "playing") return;
+		if (this.phase !== "playing" || !this.selfAlive) return;
 		let cdx = MathUtils.clamp(dx, -110, 110);
 		let cdy = MathUtils.clamp(dy, -110, 110);
 		const rawMag = Math.hypot(cdx, cdy);
@@ -51364,7 +53486,7 @@ var SanctumEngine = class {
 		}
 	}
 	triggerCastStart() {
-		if (this.phase !== "playing") return;
+		if (this.phase !== "playing" || !this.selfAlive) return;
 		sanctumAudio.unlock();
 		if (this.slotCooldowns[this.activeSlot] > 0) return;
 		this.isCharging = true;
@@ -51373,11 +53495,11 @@ var SanctumEngine = class {
 	triggerCastRelease() {
 		if (!this.isCharging) return;
 		this.isCharging = false;
-		if (this.phase === "playing") this.firePlayerSpell();
+		if (this.phase === "playing" && this.selfAlive) this.firePlayerSpell();
 		this.chargeTime = 0;
 	}
 	triggerWard() {
-		if (this.phase !== "playing") return;
+		if (this.phase !== "playing" || !this.selfAlive) return;
 		sanctumAudio.unlock();
 		if (this.wardCooldown > 0 || this.wardTimer > 0) return;
 		this.wardTimer = this.wardDuration;
@@ -51387,13 +53509,14 @@ var SanctumEngine = class {
 		this.emitHud();
 	}
 	triggerBlink() {
-		if (this.phase !== "playing") return;
+		if (this.phase !== "playing" || !this.selfAlive) return;
 		sanctumAudio.unlock();
 		if (this.blinkCooldown > 0) return;
 		this.blinkCooldown = this.blinkMaxCooldown;
 		this.blinkIframes = .28;
 		this.fovKick = 11;
 		sanctumAudio.playBlink();
+		triggerHaptic("cast", this.hapticsEnabled);
 		this.getMoveDirection(_v1);
 		if (_v1.lengthSq() < .01) _v1.set(-Math.sin(this.playerYaw), 0, -Math.cos(this.playerYaw));
 		_v1.normalize();
@@ -51405,12 +53528,12 @@ var SanctumEngine = class {
 			this.playerPos.z += _v1.z * totalDist / steps;
 			this.resolveArenaAndBlockCollisions(this.playerPos, this.playerRadius);
 		}
-		this.playerPos.y = Math.max(this.playerPos.y, groundHeightAt(this.playerPos.x, this.playerPos.z));
+		this.playerPos.y = Math.max(this.playerPos.y, groundHeightAt(this.playerPos.x, this.playerPos.z, this.arenaId));
 		this.spawnBurst(this.playerPos.x, this.playerPos.y + 1, this.playerPos.z, 3718648, 12, 4);
 		this.emitHud();
 	}
 	triggerJump() {
-		if (this.phase !== "playing") return;
+		if (this.phase !== "playing" || !this.selfAlive) return;
 		this.jumpBufferTimer = .13;
 	}
 	requestPointerLockSafe() {
@@ -51452,37 +53575,72 @@ var SanctumEngine = class {
 			this.mode = "lan";
 			this.roomCode = String(msg.code ?? "");
 			this.selfLanId = String(msg.selfId ?? "");
-			this.selfSlotIndex = Number(msg.slotIndex ?? 0) === 1 ? 1 : 0;
+			this.selfSlotIndex = Number(msg.slotIndex ?? 0);
+			this.selfTeam = Number(msg.team ?? 0) === 1 ? 1 : 0;
+			this.isHost = Boolean(msg.isHost);
+			this.lanMode = msg.lanMode === "teams" ? "teams" : "ffa";
+			this.eventsEnabled = msg.eventsEnabled !== false;
 			this.roundNumber = Number(msg.roundNumber ?? 1);
+			const tr = msg.teamRounds;
+			this.teamRounds = tr && tr.length === 2 ? [Number(tr[0]), Number(tr[1])] : [0, 0];
 			this.playerRounds = 0;
 			this.rivalRounds = 0;
+			this.selfKills = 0;
 			this.matchWinner = null;
 			this.roundWinner = null;
+			this.roundWinnerLabel = null;
+			this.matchWinnerLabel = null;
 			this.feed = [];
-			const blocks = msg.blocks ?? createInitialArenaBlocks();
+			this.buffs = {
+				overdrive: 0,
+				aether: 0,
+				zephyr: 0
+			};
+			const arenaId = sanitizeArenaId(msg.arenaId);
+			this.rebuildArenaEnvironment(arenaId);
+			const blocks = msg.blocks ?? createInitialArenaBlocks(this.arenaId);
 			this.rebuildDestructibles(blocks);
 			this.clearProjectiles();
-			const sp = SPAWN_POINTS[this.selfSlotIndex];
-			this.playerPos.set(sp.x, groundHeightAt(sp.x, sp.z), sp.z);
+			this.clearNovas();
+			this.clearMeteors();
+			this.clearPowerups();
+			this.clearRemoteWizards();
+			const puList = msg.powerups ?? [];
+			for (const pu of puList) this.spawnPowerupVisual(pu);
+			if (msg.activeEvent && typeof msg.activeEvent === "object") {
+				const ae = msg.activeEvent;
+				this.activeEvent = {
+					kind: String(ae.kind ?? "low_gravity"),
+					remaining: Number(ae.remaining ?? 10),
+					duration: Number(ae.duration ?? 15)
+				};
+			} else this.activeEvent = null;
+			const sp = SPAWN_POINTS[this.selfSlotIndex % SPAWN_POINTS.length];
+			this.playerPos.set(sp.x, groundHeightAt(sp.x, sp.z, this.arenaId), sp.z);
 			this.playerVel.set(0, 0, 0);
 			this.playerYaw = sp.yaw;
 			this.targetYaw = sp.yaw;
 			this.playerPitch = 0;
 			this.targetPitch = 0;
 			this.playerHp = this.playerMaxHp;
+			this.playerShield = 0;
 			this.playerMana = this.playerMaxMana;
+			this.selfAlive = true;
 			const players = msg.players ?? [];
-			const other = players.find((p) => String(p.id) !== this.selfLanId);
-			if (other) this.applyRemotePlayerJoined(other);
-			else {
-				this.rivalId = null;
-				this.rivalConnected = false;
-				this.rivalName = "Waiting for rival...";
-				this.rivalRig.root.visible = false;
+			for (const p of players) {
+				const pid = String(p.id ?? "");
+				if (pid === this.selfLanId) {
+					this.selfName = String(p.name ?? this.selfName);
+					this.playerHp = Number(p.hp ?? 100);
+					this.playerShield = Number(p.shield ?? 0);
+					this.selfAlive = p.alive !== false;
+					this.playerRounds = Number(p.roundsWon ?? 0);
+					this.selfKills = Number(p.kills ?? 0);
+				} else if (pid) this.applyRemotePlayerRecord(p);
 			}
 			this.phase = "playing";
-			this.fpHands.root.visible = true;
-			this.pushFeed(`Joined LAN Room ${this.roomCode}`, "#38bdf8");
+			this.fpHands.root.visible = this.selfAlive;
+			this.pushFeed(`Joined LAN Arena ${this.roomCode}`, "#38bdf8");
 			this.callbacks.onLanStatus?.({
 				connected: true,
 				roomCode: this.roomCode,
@@ -51495,28 +53653,51 @@ var SanctumEngine = class {
 		if (type === "player:joined") {
 			const p = msg.player;
 			if (p && String(p.id) !== this.selfLanId) {
-				this.applyRemotePlayerJoined(p);
-				this.pushFeed(`${this.rivalName} entered the Sanctum!`, "#f59e0b");
+				const actor = this.applyRemotePlayerRecord(p);
+				this.pushFeed(`${actor.name} entered the Sanctum!`, "#f59e0b");
 				this.emitHud();
 			}
 			return;
 		}
 		if (type === "player:left") {
-			if (String(msg.id) === this.rivalId) {
-				this.rivalConnected = false;
-				this.rivalRig.root.visible = false;
-				this.pushFeed(`${this.rivalName} left the Sanctum.`, "#f87171");
-				this.emitHud();
+			const id = String(msg.id ?? "");
+			const existing = this.remoteWizards.get(id);
+			if (existing) {
+				this.scene.remove(existing.rig.root);
+				disposeObject3D(existing.rig.root);
+				this.remoteWizards.delete(id);
+				this.pushFeed(`${existing.name} left the Sanctum.`, "#f87171");
 			}
+			if (msg.hostId) {
+				const newHostId = String(msg.hostId);
+				this.isHost = newHostId === this.selfLanId;
+				for (const w of this.remoteWizards.values()) w.isHost = w.id === newHostId;
+			}
+			this.emitHud();
+			return;
+		}
+		if (type === "player:team") {
+			const id = String(msg.id ?? "");
+			const team = Number(msg.team ?? 0) === 1 ? 1 : 0;
+			if (id === this.selfLanId) this.selfTeam = team;
+			else {
+				const w = this.remoteWizards.get(id);
+				if (w) {
+					w.team = team;
+					updateWizardNameplate(w.rig, w.name, this.getAccentColor(w.slotIndex, team));
+				}
+			}
+			this.emitHud();
 			return;
 		}
 		if (type === "player:state") {
-			if (String(msg.id) !== this.rivalId) return;
-			this.rivalTargetPos.set(Number(msg.x ?? this.rivalTargetPos.x), Number(msg.y ?? this.rivalTargetPos.y), Number(msg.z ?? this.rivalTargetPos.z));
-			this.rivalTargetYaw = Number(msg.yaw ?? this.rivalTargetYaw);
-			this.rivalWarding = Boolean(msg.warding);
-			this.rivalCharging = Number(msg.charging ?? 0);
-			if (typeof msg.activeRune === "string") this.rivalActiveRune = msg.activeRune;
+			const w = this.remoteWizards.get(String(msg.id ?? ""));
+			if (!w) return;
+			w.targetPos.set(Number(msg.x ?? w.targetPos.x), Number(msg.y ?? w.targetPos.y), Number(msg.z ?? w.targetPos.z));
+			w.targetYaw = Number(msg.yaw ?? w.targetYaw);
+			w.warding = Boolean(msg.warding);
+			w.charging = Number(msg.charging ?? 0);
+			if (typeof msg.activeRune === "string") w.activeRune = msg.activeRune;
 			return;
 		}
 		if (type === "spell:cast" || type === "spell:parry") {
@@ -51527,8 +53708,17 @@ var SanctumEngine = class {
 			const spell = computeSpell(recipe);
 			const origin = new Vector3(originArr[0], originArr[1], originArr[2]);
 			const vel = new Vector3(velArr[0], velArr[1], velArr[2]);
-			this.spawnProjectile("rival", spell, origin, vel, Number(msg.charge ?? 0), type === "spell:parry");
+			const ownerId = String(msg.ownerId ?? "remote");
+			const ownerTeam = Number(msg.ownerTeam ?? 1) === 1 ? 1 : 0;
+			this.spawnProjectile("remote", ownerId, ownerTeam, spell, origin, vel, Number(msg.charge ?? 0), type === "spell:parry");
 			sanctumAudio.playCast(spell.recipe.runeA, Number(msg.charge ?? 0));
+			return;
+		}
+		if (type === "spell:nova") {
+			const originArr = msg.origin;
+			if (!originArr) return;
+			this.spawnNovaRing(new Vector3(originArr[0], originArr[1], originArr[2]), Number(msg.radius ?? 8), Number(msg.primaryHex ?? 15485081), Number(msg.secondaryHex ?? 16737326));
+			sanctumAudio.playImpact(true, false);
 			return;
 		}
 		if (type === "block:update") {
@@ -51548,44 +53738,146 @@ var SanctumEngine = class {
 			if (bp) this.spawnSingleDestructible(bp);
 			return;
 		}
+		if (type === "powerup:spawn") {
+			const pu = msg.powerup;
+			if (pu) {
+				this.spawnPowerupVisual(pu);
+				this.pushFeed(`Relic appeared: ${pu.kind.toUpperCase()}`, POWERUP_COLORS[pu.kind].hex);
+			}
+			return;
+		}
+		if (type === "powerup:claimed") {
+			const id = String(msg.id ?? "");
+			const playerId = String(msg.playerId ?? "");
+			const playerName = String(msg.playerName ?? "Wizard");
+			const kind = String(msg.kind ?? "aegis");
+			this.removePowerupVisual(id);
+			if (playerId === this.selfLanId) {
+				this.playerHp = Number(msg.hp ?? this.playerHp);
+				this.playerShield = Number(msg.shield ?? this.playerShield);
+				this.applyLocalBuffEffect(kind);
+				sanctumAudio.playPickup();
+				triggerHaptic("pickup", this.hapticsEnabled);
+				this.pushFeed(`Claimed ${kind.toUpperCase()} Relic!`, POWERUP_COLORS[kind].hex);
+			} else {
+				const w = this.remoteWizards.get(playerId);
+				if (w) {
+					w.hp = Number(msg.hp ?? w.hp);
+					w.shield = Number(msg.shield ?? w.shield);
+				}
+				this.pushFeed(`${playerName} claimed ${kind.toUpperCase()}!`, POWERUP_COLORS[kind].hex);
+			}
+			this.emitHud();
+			return;
+		}
+		if (type === "event:start") {
+			const kind = String(msg.kind ?? "low_gravity");
+			const duration = Number(msg.duration ?? 16);
+			this.activeEvent = {
+				kind,
+				remaining: duration,
+				duration
+			};
+			sanctumAudio.playArenaEvent(kind);
+			if (kind === "sanctum_quake") {
+				this.shakeTrauma = Math.min(1, this.shakeTrauma + .6);
+				triggerHaptic("quake", this.hapticsEnabled);
+			}
+			this.pushFeed(`EVENT: ${kind.replace("_", " ").toUpperCase()}!`, "#f59e0b");
+			this.emitHud();
+			return;
+		}
+		if (type === "event:end") {
+			this.activeEvent = null;
+			this.emitHud();
+			return;
+		}
+		if (type === "event:meteor") {
+			this.spawnMeteorTelegraph(Number(msg.x ?? 0), Number(msg.y ?? 0), Number(msg.z ?? 0), Number(msg.radius ?? 4.2), Number(msg.delaySec ?? 1.55), false);
+			return;
+		}
 		if (type === "player:hp") {
 			const targetId = String(msg.targetId ?? "");
+			const attackerId = String(msg.attackerId ?? "");
 			const hp = Number(msg.hp ?? 100);
+			const shield = Number(msg.shield ?? 0);
+			const alive = msg.alive !== false && hp > 0;
 			const dmg = Number(msg.damage ?? 0);
+			if (msg.healerId && Number.isFinite(Number(msg.healerHp))) {
+				const healerId = String(msg.healerId);
+				if (healerId === this.selfLanId) this.playerHp = Number(msg.healerHp);
+				else {
+					const hw = this.remoteWizards.get(healerId);
+					if (hw) hw.hp = Number(msg.healerHp);
+				}
+			}
 			if (targetId === this.selfLanId) {
 				this.playerHp = hp;
+				this.playerShield = shield;
+				this.selfAlive = alive;
+				if (!alive) {
+					this.fpHands.root.visible = false;
+					this.isCharging = false;
+				}
 				this.damageFlash = Math.min(1, this.damageFlash + .65);
 				this.shakeTrauma = Math.min(1, this.shakeTrauma + .45);
 				sanctumAudio.playHitConfirm(true);
+				triggerHaptic("damage", this.hapticsEnabled);
 				const kb = msg.knockback;
 				if (kb) {
 					this.playerVel.x += kb[0];
 					this.playerVel.y += kb[1];
 					this.playerVel.z += kb[2];
 				}
-			} else if (targetId === this.rivalId) {
-				this.rivalHp = hp;
-				this.rivalHitFlash = .22;
-				this.hitMarkerTimer = .24;
-				sanctumAudio.playHitConfirm(false);
-				if (dmg > 0) this.pushFeed(`Hit ${this.rivalName} for ${Math.round(dmg)}`, "#fbbf24");
+			} else {
+				const target = this.remoteWizards.get(targetId);
+				if (target) {
+					const wasAlive = target.alive;
+					target.hp = hp;
+					target.shield = shield;
+					target.alive = alive;
+					target.hitFlash = .22;
+					target.rig.root.visible = alive;
+					if (attackerId === this.selfLanId) {
+						this.hitMarkerTimer = .24;
+						sanctumAudio.playHitConfirm(false);
+						triggerHaptic("hit", this.hapticsEnabled);
+						if (dmg > 0) this.pushFeed(`Hit ${target.name} for ${Math.round(dmg)}`, "#fbbf24");
+						if (wasAlive && !alive) {
+							this.selfKills += 1;
+							this.spawnBurst(target.pos.x, target.pos.y + 1.1, target.pos.z, 16096779, 28, 9);
+						}
+					} else if (wasAlive && !alive) this.spawnBurst(target.pos.x, target.pos.y + 1.1, target.pos.z, 16096779, 24, 8);
+				}
 			}
 			this.emitHud();
 			return;
 		}
 		if (type === "round:over") {
 			const winnerId = msg.winnerId ? String(msg.winnerId) : null;
+			const winnerTeam = typeof msg.winnerTeam === "number" ? msg.winnerTeam : null;
+			const winnerLabel = msg.winnerLabel ? String(msg.winnerLabel) : null;
 			const matchOver = Boolean(msg.matchOver);
+			const tr = msg.teamRounds;
+			if (tr && tr.length === 2) this.teamRounds = [Number(tr[0]), Number(tr[1])];
 			const scores = msg.scores ?? [];
-			for (const s of scores) {
-				if (s.id === this.selfLanId) this.playerRounds = s.roundsWon;
-				if (s.id === this.rivalId) this.rivalRounds = s.roundsWon;
+			for (const s of scores) if (s.id === this.selfLanId) {
+				this.playerRounds = s.roundsWon;
+				if (typeof s.kills === "number") this.selfKills = s.kills;
+			} else {
+				const w = this.remoteWizards.get(s.id);
+				if (w) {
+					w.roundsWon = s.roundsWon;
+					if (typeof s.kills === "number") w.kills = s.kills;
+				}
 			}
-			const won = winnerId === this.selfLanId;
-			this.roundWinner = winnerId ? won ? "player" : "rival" : "draw";
+			const won = this.lanMode === "teams" ? winnerTeam === this.selfTeam : winnerId === this.selfLanId;
+			this.roundWinner = winnerId || winnerTeam !== null ? won ? "player" : "rival" : "draw";
+			this.roundWinnerLabel = winnerLabel;
 			sanctumAudio.playRoundEnd(won);
 			if (matchOver) {
 				this.matchWinner = won ? "player" : "rival";
+				this.matchWinnerLabel = winnerLabel;
 				this.phase = "match_over";
 				this.exitPointerLockSafe();
 			} else this.phase = "round_over";
@@ -51594,55 +53886,118 @@ var SanctumEngine = class {
 		}
 		if (type === "round:start") {
 			this.roundNumber = Number(msg.roundNumber ?? 1);
-			const blocks = msg.blocks ?? createInitialArenaBlocks();
+			const newArena = sanitizeArenaId(msg.arenaId ?? this.arenaId);
+			this.rebuildArenaEnvironment(newArena);
+			if (msg.lanMode === "teams" || msg.lanMode === "ffa") this.lanMode = msg.lanMode;
+			if (typeof msg.eventsEnabled === "boolean") this.eventsEnabled = msg.eventsEnabled;
+			const tr = msg.teamRounds;
+			if (tr && tr.length === 2) this.teamRounds = [Number(tr[0]), Number(tr[1])];
+			const blocks = msg.blocks ?? createInitialArenaBlocks(this.arenaId);
 			this.rebuildDestructibles(blocks);
 			this.clearProjectiles();
+			this.clearNovas();
+			this.clearMeteors();
+			this.clearPowerups();
+			this.activeEvent = null;
+			this.buffs = {
+				overdrive: 0,
+				aether: 0,
+				zephyr: 0
+			};
+			const puList = msg.powerups ?? [];
+			for (const pu of puList) this.spawnPowerupVisual(pu);
 			const players = msg.players ?? [];
-			for (const p of players) if (String(p.id) === this.selfLanId) {
-				this.playerPos.set(Number(p.x), Number(p.y), Number(p.z));
-				this.playerVel.set(0, 0, 0);
-				this.playerYaw = Number(p.yaw);
-				this.targetYaw = Number(p.yaw);
-				this.playerPitch = 0;
-				this.targetPitch = 0;
-				this.playerHp = Number(p.hp);
-				this.playerMana = this.playerMaxMana;
-				this.playerRounds = Number(p.roundsWon ?? 0);
-			} else this.applyRemotePlayerJoined(p);
+			const activeIds = /* @__PURE__ */ new Set();
+			for (const p of players) {
+				const pid = String(p.id ?? "");
+				activeIds.add(pid);
+				if (pid === this.selfLanId) {
+					this.selfSlotIndex = Number(p.slotIndex ?? this.selfSlotIndex);
+					this.selfTeam = Number(p.team ?? 0) === 1 ? 1 : 0;
+					this.isHost = Boolean(p.isHost);
+					this.playerPos.set(Number(p.x), Number(p.y), Number(p.z));
+					this.playerVel.set(0, 0, 0);
+					this.playerYaw = Number(p.yaw);
+					this.targetYaw = Number(p.yaw);
+					this.playerPitch = 0;
+					this.targetPitch = 0;
+					this.playerHp = Number(p.hp ?? 100);
+					this.playerShield = Number(p.shield ?? 0);
+					this.playerMana = this.playerMaxMana;
+					this.selfAlive = true;
+					this.playerRounds = Number(p.roundsWon ?? 0);
+					this.selfKills = Number(p.kills ?? 0);
+					this.slotCooldowns = [
+						0,
+						0,
+						0
+					];
+					this.wardCooldown = 0;
+					this.blinkCooldown = 0;
+				} else if (pid) this.applyRemotePlayerRecord(p);
+			}
+			for (const id of Array.from(this.remoteWizards.keys())) if (!activeIds.has(id)) {
+				const w = this.remoteWizards.get(id);
+				this.scene.remove(w.rig.root);
+				disposeObject3D(w.rig.root);
+				this.remoteWizards.delete(id);
+			}
 			this.roundWinner = null;
 			this.matchWinner = null;
+			this.roundWinnerLabel = null;
+			this.matchWinnerLabel = null;
 			this.phase = "playing";
+			this.fpHands.root.visible = true;
 			this.pushFeed(`Round ${this.roundNumber} — Fight!`, "#f59e0b");
 			this.emitHud();
 		}
 	}
-	applyRemotePlayerJoined(p) {
-		this.rivalId = String(p.id);
-		this.rivalName = String(p.name ?? "Rival Wizard");
-		this.rivalConnected = true;
-		this.rivalPos.set(Number(p.x ?? 0), Number(p.y ?? .52), Number(p.z ?? -18.5));
-		this.rivalTargetPos.copy(this.rivalPos);
-		this.rivalYaw = Number(p.yaw ?? Math.PI);
-		this.rivalTargetYaw = this.rivalYaw;
-		this.rivalHp = Number(p.hp ?? 100);
-		this.rivalMaxHp = Number(p.maxHp ?? 100);
-		this.rivalRounds = Number(p.roundsWon ?? 0);
-		this.rivalRig.root.position.copy(this.rivalPos);
-		this.rivalRig.root.visible = true;
+	applyRemotePlayerRecord(p) {
+		return this.upsertRemoteWizard({
+			id: String(p.id),
+			name: String(p.name ?? "Rival Wizard"),
+			slotIndex: Number(p.slotIndex ?? 1),
+			team: Number(p.team ?? 1) === 1 ? 1 : 0,
+			x: Number(p.x ?? 0),
+			y: Number(p.y ?? .52),
+			z: Number(p.z ?? -18.8),
+			yaw: Number(p.yaw ?? Math.PI),
+			hp: Number(p.hp ?? 100),
+			maxHp: Number(p.maxHp ?? 100),
+			shield: Number(p.shield ?? 0),
+			alive: p.alive !== false,
+			roundsWon: Number(p.roundsWon ?? 0),
+			kills: Number(p.kills ?? 0),
+			isHost: Boolean(p.isHost)
+		});
 	}
 	resetRoundEntities(playerSlot) {
 		this.clearProjectiles();
-		this.rebuildDestructibles(createInitialArenaBlocks());
-		const pSpawn = SPAWN_POINTS[playerSlot];
-		const rSpawn = SPAWN_POINTS[playerSlot === 0 ? 1 : 0];
-		this.playerPos.set(pSpawn.x, groundHeightAt(pSpawn.x, pSpawn.z), pSpawn.z);
+		this.clearNovas();
+		this.clearMeteors();
+		this.clearPowerups();
+		this.activeEvent = null;
+		this.buffs = {
+			overdrive: 0,
+			aether: 0,
+			zephyr: 0
+		};
+		this.soloPowerupTimer = 8;
+		this.soloEventTimer = 20;
+		this.soloMeteorSpawnAccum = 0;
+		this.rebuildDestructibles(createInitialArenaBlocks(this.arenaId));
+		const pSpawn = SPAWN_POINTS[playerSlot % SPAWN_POINTS.length];
+		const rSpawn = SPAWN_POINTS[(playerSlot + 1) % SPAWN_POINTS.length];
+		this.playerPos.set(pSpawn.x, groundHeightAt(pSpawn.x, pSpawn.z, this.arenaId), pSpawn.z);
 		this.playerVel.set(0, 0, 0);
 		this.playerYaw = pSpawn.yaw;
 		this.targetYaw = pSpawn.yaw;
 		this.playerPitch = 0;
 		this.targetPitch = 0;
 		this.playerHp = this.playerMaxHp;
+		this.playerShield = 0;
 		this.playerMana = this.playerMaxMana;
+		this.selfAlive = true;
 		this.playerSlowTimer = 0;
 		this.playerBurnTimer = 0;
 		this.isCharging = false;
@@ -51655,31 +54010,44 @@ var SanctumEngine = class {
 			0,
 			0
 		];
-		this.rivalPos.set(rSpawn.x, groundHeightAt(rSpawn.x, rSpawn.z), rSpawn.z);
-		this.rivalTargetPos.copy(this.rivalPos);
-		this.rivalVel.set(0, 0, 0);
-		this.rivalYaw = rSpawn.yaw;
-		this.rivalTargetYaw = rSpawn.yaw;
-		this.rivalHp = this.rivalMaxHp;
-		this.rivalWarding = false;
-		this.rivalCharging = 0;
-		this.rivalSlowTimer = 0;
+		const ai = this.ensureSoloAiWizard();
+		ai.pos.set(rSpawn.x, groundHeightAt(rSpawn.x, rSpawn.z, this.arenaId), rSpawn.z);
+		ai.targetPos.copy(ai.pos);
+		ai.vel.set(0, 0, 0);
+		ai.yaw = rSpawn.yaw;
+		ai.targetYaw = rSpawn.yaw;
+		ai.hp = ai.maxHp;
+		ai.shield = 0;
+		ai.alive = true;
+		ai.warding = false;
+		ai.charging = 0;
+		ai.slowTimer = 0;
+		ai.roundsWon = this.rivalRounds;
+		ai.rig.root.position.copy(ai.pos);
+		ai.rig.root.visible = true;
 		this.aiWindupTimer = 0;
 		this.aiPendingSpell = null;
 		this.aiCastCooldown = 1.6;
-		this.rivalRig.root.position.copy(this.rivalPos);
-		this.rivalRig.root.visible = true;
 		this.roundTimer = 120;
 		this.roundWinner = null;
+		this.roundWinnerLabel = null;
 	}
 	finishSoloRound(winner) {
 		if (this.phase !== "playing") return;
 		this.roundWinner = winner;
-		if (winner === "player") this.playerRounds += 1;
-		else if (winner === "rival") this.rivalRounds += 1;
+		if (winner === "player") {
+			this.playerRounds += 1;
+			this.roundWinnerLabel = this.selfName;
+		} else if (winner === "rival") {
+			this.rivalRounds += 1;
+			this.roundWinnerLabel = "Archmage Valen";
+		} else this.roundWinnerLabel = null;
+		const ai = this.remoteWizards.get(this.soloAiId);
+		if (ai) ai.roundsWon = this.rivalRounds;
 		sanctumAudio.playRoundEnd(winner === "player");
 		if (this.playerRounds >= this.roundsToWin || this.rivalRounds >= this.roundsToWin) {
 			this.matchWinner = this.playerRounds >= this.roundsToWin ? "player" : "rival";
+			this.matchWinnerLabel = this.matchWinner === "player" ? this.selfName : "Archmage Valen";
 			this.phase = "match_over";
 			this.exitPointerLockSafe();
 		} else {
@@ -51688,11 +54056,302 @@ var SanctumEngine = class {
 		}
 		this.emitHud();
 	}
+	applyLocalBuffEffect(kind) {
+		if (kind === "overdrive") this.buffs.overdrive = 12;
+		else if (kind === "aether") this.buffs.aether = 10;
+		else if (kind === "zephyr") this.buffs.zephyr = 12;
+		else if (kind === "aegis") {
+			this.playerShield = Math.min(this.playerMaxShield, this.playerShield + 40);
+			this.playerHp = Math.min(this.playerMaxHp, this.playerHp + 25);
+		}
+	}
+	spawnSoloRelic() {
+		if (this.powerups.size >= 3) return;
+		const openPads = getArenaRelicPads(this.arenaId).filter((pad) => {
+			for (const vis of this.powerups.values()) if (Math.hypot(vis.group.position.x - pad.x, vis.group.position.z - pad.z) < 2.2) return false;
+			return true;
+		});
+		if (openPads.length === 0) return;
+		const pad = openPads[Math.floor(Math.random() * openPads.length)];
+		const kind = POWERUP_KINDS[Math.floor(Math.random() * POWERUP_KINDS.length)];
+		const id = `solo_pu_${this.soloRelicSeq++}`;
+		this.spawnPowerupVisual({
+			id,
+			kind,
+			x: pad.x,
+			y: groundHeightAt(pad.x, pad.z, this.arenaId),
+			z: pad.z,
+			active: true
+		});
+		this.pushFeed(`Relic appeared: ${kind.toUpperCase()}`, POWERUP_COLORS[kind].hex);
+	}
+	stepSoloArenaDirector(dt) {
+		if (!this.eventsEnabled) return;
+		this.soloPowerupTimer -= dt;
+		if (this.soloPowerupTimer <= 0) {
+			this.soloPowerupTimer = 16;
+			this.spawnSoloRelic();
+		}
+		if (this.activeEvent) {
+			if (this.activeEvent.kind === "meteor_storm") {
+				this.soloMeteorSpawnAccum += dt;
+				if (this.soloMeteorSpawnAccum >= 1.85) {
+					this.soloMeteorSpawnAccum = 0;
+					const ang = Math.random() * Math.PI * 2;
+					const dist = 2 + Math.random() * (ARENA_RADIUS - 6);
+					const mx = Math.cos(ang) * dist;
+					const mz = Math.sin(ang) * dist;
+					const my = groundHeightAt(mx, mz, this.arenaId);
+					this.spawnMeteorTelegraph(mx, my, mz, 4.4, 1.55, true);
+				}
+			}
+		} else {
+			this.soloEventTimer -= dt;
+			if (this.soloEventTimer <= 0) {
+				this.soloEventTimer = 28;
+				const kind = EVENT_KINDS[Math.floor(Math.random() * EVENT_KINDS.length)];
+				const duration = kind === "low_gravity" ? 18 : kind === "meteor_storm" ? 15 : kind === "mana_overcharge" ? 16 : 10;
+				this.activeEvent = {
+					kind,
+					remaining: duration,
+					duration
+				};
+				sanctumAudio.playArenaEvent(kind);
+				this.pushFeed(`EVENT: ${kind.replace("_", " ").toUpperCase()}!`, "#f59e0b");
+				if (kind === "sanctum_quake") {
+					this.shakeTrauma = Math.min(1, this.shakeTrauma + .65);
+					triggerHaptic("quake", this.hapticsEnabled);
+					const blocks = Array.from(this.destructibles.values()).filter((v) => !v.blueprint.destroyed);
+					for (let i = 0; i < Math.min(4, blocks.length); i++) {
+						const pick = blocks[Math.floor(Math.random() * blocks.length)];
+						pick.blueprint.hp = Math.max(0, pick.blueprint.hp - 48);
+						pick.hitFlash = .25;
+						if (pick.blueprint.hp <= 0) {
+							pick.blueprint.destroyed = true;
+							this.shatterDestructibleVisual(pick, "terra");
+						} else this.updateBlockDamageVisual(pick);
+					}
+					this.spawnSoloRelic();
+					this.spawnSoloRelic();
+				}
+			}
+		}
+	}
+	stepPowerupsAndEvents(dt) {
+		this.buffs.overdrive = Math.max(0, this.buffs.overdrive - dt);
+		this.buffs.aether = Math.max(0, this.buffs.aether - dt);
+		this.buffs.zephyr = Math.max(0, this.buffs.zephyr - dt);
+		if (this.activeEvent) {
+			this.activeEvent.remaining = Math.max(0, this.activeEvent.remaining - dt);
+			if (this.activeEvent.kind === "sanctum_quake") {
+				this.quakeShakeAccum += dt;
+				if (this.quakeShakeAccum >= 1.2) {
+					this.quakeShakeAccum = 0;
+					this.shakeTrauma = Math.min(1, this.shakeTrauma + .26);
+				}
+			}
+			if (this.activeEvent.remaining <= 0) this.activeEvent = null;
+		}
+		if (this.scene.fog instanceof FogExp2 && this.scene.background instanceof Color) {
+			let tintHex = this.baseFogColor.getHex();
+			if (this.activeEvent) {
+				if (this.activeEvent.kind === "meteor_storm") tintHex = 3871252;
+				else if (this.activeEvent.kind === "low_gravity") tintHex = 1840189;
+				else if (this.activeEvent.kind === "mana_overcharge") tintHex = 927803;
+				else if (this.activeEvent.kind === "sanctum_quake") tintHex = 3022354;
+			}
+			_tmpColor.setHex(tintHex);
+			this.scene.fog.color.lerp(_tmpColor, Math.min(1, dt * 2.5));
+			this.scene.background.lerp(_tmpColor, Math.min(1, dt * 2.5));
+		}
+		for (const vis of Array.from(this.powerups.values())) {
+			vis.core.rotation.y += dt * 1.9;
+			vis.core.rotation.x += dt * .9;
+			vis.core.position.y = 1.35 + Math.sin(this.elapsed * 3.1 + vis.group.position.x) * .16;
+			vis.ring.rotation.x = Math.PI / 2 + Math.sin(this.elapsed * 2.2) * .35;
+			vis.ring.rotation.z += dt * 2.1;
+			if (this.phase === "playing" && this.selfAlive) {
+				if (Math.hypot(this.playerPos.x - vis.group.position.x, this.playerPos.z - vis.group.position.z) < 1.85) {
+					if (this.mode === "lan") {
+						if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({
+							type: "powerup:claim",
+							id: vis.id
+						}));
+						this.removePowerupVisual(vis.id);
+					} else {
+						this.removePowerupVisual(vis.id);
+						this.applyLocalBuffEffect(vis.kind);
+						sanctumAudio.playPickup();
+						triggerHaptic("pickup", this.hapticsEnabled);
+						this.pushFeed(`Claimed ${vis.kind.toUpperCase()} Relic!`, POWERUP_COLORS[vis.kind].hex);
+						this.emitHud();
+					}
+				}
+			}
+		}
+		for (let i = this.activeMeteors.length - 1; i >= 0; i--) {
+			const m = this.activeMeteors[i];
+			m.age += dt;
+			const t = Math.min(1, m.age / m.delaySec);
+			const y = MathUtils.lerp(m.startY, m.targetPos.y + .5, t * t);
+			m.meteorMesh.position.set(m.targetPos.x, y, m.targetPos.z);
+			m.meteorMesh.rotation.x += dt * 6;
+			m.meteorMesh.rotation.y += dt * 8;
+			m.ringMesh.scale.setScalar(.55 + t * .45);
+			m.ringMat.opacity = .35 + t * .55;
+			if (m.age >= m.delaySec) {
+				this.detonateMeteor(m);
+				this.scene.remove(m.group);
+				disposeObject3D(m.group);
+				this.activeMeteors.splice(i, 1);
+			}
+		}
+		for (let i = this.activeNovas.length - 1; i >= 0; i--) {
+			const n = this.activeNovas[i];
+			n.age += dt;
+			const t = Math.min(1, n.age / n.duration);
+			const curRadius = .7 + (1 - (1 - t) * (1 - t)) * n.maxRadius;
+			n.group.scale.set(curRadius, 1, curRadius);
+			n.ringMat.opacity = (1 - t) * .92;
+			n.discMat.opacity = (1 - t) * .34;
+			if (n.age >= n.duration) {
+				this.scene.remove(n.group);
+				disposeObject3D(n.group);
+				this.activeNovas.splice(i, 1);
+			}
+		}
+	}
+	spawnMeteorTelegraph(x, y, z, radius, delaySec, localAuthoritative) {
+		const group = new Group();
+		const ringMat = new MeshBasicMaterial({
+			color: 16726815,
+			transparent: true,
+			opacity: .5,
+			side: 2,
+			depthWrite: false
+		});
+		const ringMesh = new Mesh(new RingGeometry(radius * .78, radius, 28), ringMat);
+		ringMesh.rotation.x = -Math.PI / 2;
+		ringMesh.position.set(x, y + .08, z);
+		group.add(ringMesh);
+		const meteorMat = new MeshStandardMaterial({
+			color: 16766888,
+			emissive: 16729344,
+			emissiveIntensity: 3,
+			roughness: .3
+		});
+		const meteorMesh = new Mesh(new DodecahedronGeometry(.9, 0), meteorMat);
+		const startY = y + 36;
+		meteorMesh.position.set(x, startY, z);
+		group.add(meteorMesh);
+		this.scene.add(group);
+		this.activeMeteors.push({
+			group,
+			meteorMesh,
+			ringMesh,
+			ringMat,
+			targetPos: new Vector3(x, y, z),
+			startY,
+			radius,
+			age: 0,
+			delaySec,
+			localAuthoritative
+		});
+	}
+	detonateMeteor(m) {
+		const p = m.targetPos;
+		this.spawnBurst(p.x, p.y + .6, p.z, 16733460, 24, 9);
+		this.spawnDebrisExplosion(p.x, p.y + .6, p.z, 8142374, 12);
+		this.spawnFlash(p.x, p.y + 1.2, p.z, 16733460, 10, .32);
+		sanctumAudio.playImpact(true, true);
+		const camDist = this.playerPos.distanceTo(p);
+		if (camDist < 24) {
+			this.shakeTrauma = Math.min(1, this.shakeTrauma + .45 * (1 - camDist / 26));
+			triggerHaptic("quake", this.hapticsEnabled);
+		}
+		if (!m.localAuthoritative) return;
+		for (const vis of Array.from(this.destructibles.values())) {
+			const bp = vis.blueprint;
+			if (bp.destroyed) continue;
+			if (Math.hypot(bp.x - p.x, bp.z - p.z) <= m.radius + 1.1) {
+				bp.hp = Math.max(0, bp.hp - 62);
+				vis.hitFlash = .25;
+				if (bp.hp <= 0) {
+					bp.destroyed = true;
+					this.shatterDestructibleVisual(vis, "ignis");
+				} else this.updateBlockDamageVisual(vis);
+			}
+		}
+		if (this.selfAlive && this.blinkIframes <= 0) {
+			if (Math.hypot(this.playerPos.x - p.x, this.playerPos.z - p.z) <= m.radius + .4) this.applyLocalPlayerDamage(24, "Arcane Meteor", p, 10);
+		}
+		const ai = this.remoteWizards.get(this.soloAiId);
+		if (ai && ai.alive) {
+			if (Math.hypot(ai.pos.x - p.x, ai.pos.z - p.z) <= m.radius + .5) {
+				ai.hp = Math.max(0, ai.hp - 26);
+				ai.hitFlash = .25;
+				if (ai.hp <= 0) {
+					ai.alive = false;
+					ai.rig.root.visible = false;
+					this.pushFeed("Arcane Meteor banished Valen!", "#ff5514");
+					this.finishSoloRound("player");
+				}
+			}
+		}
+	}
+	clearMeteors() {
+		for (const m of this.activeMeteors) {
+			this.scene.remove(m.group);
+			disposeObject3D(m.group);
+		}
+		this.activeMeteors = [];
+	}
+	clearNovas() {
+		for (const n of this.activeNovas) {
+			this.scene.remove(n.group);
+			disposeObject3D(n.group);
+		}
+		this.activeNovas = [];
+	}
 	syncHandGems() {
 		const spell = this.computedSpells[this.activeSlot];
 		this.fpHands.leftGemMat.emissive.setHex(spell.primaryHex);
 		this.fpHands.rightGemMat.emissive.setHex(spell.secondaryHex);
 		this.fpHands.chargeCoreMat.emissive.setHex(spell.primaryHex);
+	}
+	spawnNovaRing(origin, maxRadius, primaryHex, secondaryHex) {
+		const group = new Group();
+		group.position.set(origin.x, origin.y + .95, origin.z);
+		const ringMat = new MeshBasicMaterial({
+			color: primaryHex,
+			transparent: true,
+			opacity: .92,
+			side: 2,
+			depthWrite: false
+		});
+		const ring = new Mesh(new TorusGeometry(1, .08, 8, 32), ringMat);
+		ring.rotation.x = Math.PI / 2;
+		group.add(ring);
+		const discMat = new MeshBasicMaterial({
+			color: secondaryHex,
+			transparent: true,
+			opacity: .34,
+			side: 2,
+			depthWrite: false
+		});
+		const disc = new Mesh(new RingGeometry(.35, 1, 28), discMat);
+		disc.rotation.x = -Math.PI / 2;
+		group.add(disc);
+		this.scene.add(group);
+		this.activeNovas.push({
+			group,
+			ringMat,
+			discMat,
+			age: 0,
+			duration: .46,
+			maxRadius
+		});
+		this.spawnFlash(origin.x, origin.y + 1.2, origin.z, primaryHex, 9.5, .28);
 	}
 	firePlayerSpell() {
 		const spell = this.computedSpells[this.activeSlot];
@@ -51706,6 +54365,7 @@ var SanctumEngine = class {
 		this.slotCooldowns[this.activeSlot] = spell.cooldown;
 		this.recoilKick = .2 + chargeRatio * .14;
 		this.shakeTrauma = Math.min(1, this.shakeTrauma + .14 + chargeRatio * .12);
+		triggerHaptic("cast", this.hapticsEnabled);
 		_euler.set(this.playerPitch, this.playerYaw, 0, "YXZ");
 		_fwd.set(0, 0, -1).applyEuler(_euler).normalize();
 		if (spell.spawnsBastion) {
@@ -51717,7 +54377,7 @@ var SanctumEngine = class {
 					id: `bastion-${Date.now()}-${Math.floor(Math.random() * 999)}`,
 					kind: "bastion",
 					x: bx,
-					y: groundHeightAt(bx, bz),
+					y: groundHeightAt(bx, bz, this.arenaId),
 					z: bz,
 					width: 3.4,
 					height: 2.3,
@@ -51735,12 +54395,36 @@ var SanctumEngine = class {
 				}));
 			}
 		}
+		if (spell.isNova) {
+			const radius = spell.blastRadius * (1 + chargeRatio * .2);
+			const origin = this.playerPos.clone();
+			this.spawnNovaRing(origin, radius, spell.primaryHex, spell.secondaryHex);
+			this.spawnBurst(origin.x, origin.y + 1, origin.z, spell.primaryHex, 26, 8.5);
+			sanctumAudio.playCast(spell.recipe.runeA, chargeRatio);
+			sanctumAudio.playImpact(true, false);
+			const dmgBoost = (1 + chargeRatio * .35) * (this.buffs.overdrive > 0 ? 1.35 : 1);
+			this.applyBlastToBlocks(origin, radius, spell.structureDamage * dmgBoost, spell, true);
+			this.applyBlastToRemoteWizards(origin, radius, spell.damage * dmgBoost, spell);
+			if (this.mode === "lan" && this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({
+				type: "spell:nova",
+				origin: [
+					origin.x,
+					origin.y,
+					origin.z
+				],
+				radius,
+				primaryHex: spell.primaryHex,
+				secondaryHex: spell.secondaryHex
+			}));
+			this.emitHud();
+			return;
+		}
 		const origin = new Vector3(this.playerPos.x + _fwd.x * .85, this.playerPos.y + this.playerHeight - .18 + _fwd.y * .65, this.playerPos.z + _fwd.z * .85);
 		const speed = spell.speed * (1 + chargeRatio * .22);
 		const velocity = _fwd.clone().multiplyScalar(speed);
 		if (spell.recipe.shape === "mortar") velocity.y += 5.8;
 		const projId = `p_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-		this.spawnProjectile("player", spell, origin, velocity, chargeRatio, false, projId);
+		this.spawnProjectile("player", this.selfLanId ?? "self", this.selfTeam, spell, origin, velocity, chargeRatio, false, projId);
 		sanctumAudio.playCast(spell.recipe.runeA, chargeRatio);
 		if (this.mode === "lan" && this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({
 			type: "spell:cast",
@@ -51760,7 +54444,7 @@ var SanctumEngine = class {
 		}));
 		this.emitHud();
 	}
-	spawnProjectile(owner, spell, origin, velocity, charge, reflected = false, forcedId) {
+	spawnProjectile(owner, ownerId, ownerTeam, spell, origin, velocity, charge, reflected = false, forcedId) {
 		const group = new Group();
 		group.position.copy(origin);
 		const coreScale = (1 + charge * .45) * (reflected ? 1.2 : 1);
@@ -51783,6 +54467,8 @@ var SanctumEngine = class {
 		this.projectiles.push({
 			id: forcedId ?? `pr_${Math.random().toString(36).slice(2, 8)}`,
 			owner,
+			ownerId,
+			ownerTeam,
 			spell,
 			pos: origin.clone(),
 			vel: velocity.clone(),
@@ -51794,19 +54480,14 @@ var SanctumEngine = class {
 		});
 	}
 	clearProjectiles() {
-		for (const p of this.projectiles) this.scene.remove(p.mesh);
+		for (const p of this.projectiles) {
+			this.scene.remove(p.mesh);
+			disposeObject3D(p.mesh);
+		}
 		this.projectiles = [];
 	}
-	detonateProjectile(proj, hitPos) {
-		const spell = proj.spell;
-		const chargeBoost = 1 + proj.charge * .35;
-		const reflectBoost = proj.reflected ? 1.35 : 1;
-		const blastRadius = spell.blastRadius * (1 + proj.charge * .25);
-		this.spawnBurst(hitPos.x, hitPos.y, hitPos.z, spell.primaryHex, 20, 7.5);
-		this.spawnBurst(hitPos.x, hitPos.y, hitPos.z, spell.secondaryHex, 10, 5);
-		this.spawnFlash(hitPos.x, hitPos.y + .3, hitPos.z, spell.primaryHex, 8.5, .24);
+	applyBlastToBlocks(hitPos, blastRadius, structDmg, spell, fromPlayer) {
 		let shatteredAny = false;
-		const structDmg = spell.structureDamage * (1 + proj.charge * .5) * reflectBoost;
 		for (const vis of Array.from(this.destructibles.values())) {
 			const bp = vis.blueprint;
 			if (bp.destroyed) continue;
@@ -51818,7 +54499,7 @@ var SanctumEngine = class {
 			if (dist <= blastRadius) {
 				const applied = structDmg * MathUtils.clamp(1 - Math.max(0, dist) / (blastRadius + .5), .35, 1);
 				if (this.mode === "lan") {
-					if (proj.owner === "player" && this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({
+					if (fromPlayer && this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({
 						type: "block:damage",
 						blockId: bp.id,
 						damage: applied,
@@ -51836,7 +54517,7 @@ var SanctumEngine = class {
 						bp.destroyed = true;
 						shatteredAny = true;
 						this.shatterDestructibleVisual(vis, spell.recipe.runeA);
-						if (bp.kind === "obelisk" && proj.owner === "player") {
+						if (bp.kind === "obelisk" && fromPlayer) {
 							this.playerMana = Math.min(this.playerMaxMana, this.playerMana + 40);
 							this.pushFeed("Mana Obelisk shattered (+40 Mana)!", "#38bdf8");
 						}
@@ -51844,45 +54525,105 @@ var SanctumEngine = class {
 				}
 			}
 		}
-		const directWizardDmg = spell.damage * chargeBoost * reflectBoost;
-		if (proj.owner === "player" && this.rivalConnected && this.rivalHp > 0) {
-			const rDist = Math.hypot(hitPos.x - this.rivalPos.x, hitPos.y - (this.rivalPos.y + 1.05), hitPos.z - this.rivalPos.z);
-			if (rDist <= blastRadius + .55) {
-				let dmg = directWizardDmg * (rDist < 1.1 ? 1 : MathUtils.clamp(1 - rDist / (blastRadius + .8), .25, .9));
-				if (this.rivalWarding) {
-					dmg *= .3;
-					this.spawnBurst(this.rivalPos.x, this.rivalPos.y + 1.1, this.rivalPos.z, 3718648, 12, 5);
+		return shatteredAny;
+	}
+	applyBlastToRemoteWizards(hitPos, blastRadius, directWizardDmg, spell) {
+		for (const target of this.remoteWizards.values()) {
+			if (!target.alive || target.hp <= 0) continue;
+			if (this.mode === "lan" && this.lanMode === "teams" && target.team === this.selfTeam) continue;
+			const rDist = Math.hypot(hitPos.x - target.pos.x, hitPos.y - (target.pos.y + 1.05), hitPos.z - target.pos.z);
+			if (rDist > blastRadius + .65) continue;
+			const falloff = rDist < 1.15 ? 1 : MathUtils.clamp(1 - rDist / (blastRadius + .85), .25, .9);
+			let dmg = directWizardDmg * falloff;
+			if (target.warding) {
+				dmg *= .3;
+				this.spawnBurst(target.pos.x, target.pos.y + 1.1, target.pos.z, 3718648, 12, 5);
+			}
+			const isPull = spell.pullForce > spell.knockback;
+			const forceMag = isPull ? spell.pullForce : spell.knockback;
+			const dx = isPull ? hitPos.x - target.pos.x : target.pos.x - hitPos.x;
+			const dz = isPull ? hitPos.z - target.pos.z : target.pos.z - hitPos.z;
+			const kbDir = _v1.set(dx, .28, dz);
+			if (kbDir.lengthSq() > 1e-4) kbDir.normalize();
+			else kbDir.set(0, .35, 1);
+			const lifeStealHeal = spell.lifeSteal > 0 ? Math.round(spell.lifeSteal * falloff) : 0;
+			if (this.mode === "lan") {
+				if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({
+					type: "player:hit",
+					targetId: target.id,
+					damage: dmg,
+					spellName: spell.name,
+					lifeSteal: lifeStealHeal,
+					knockback: [
+						kbDir.x * forceMag * .45,
+						isPull ? 2.2 : 3.2,
+						kbDir.z * forceMag * .45
+					]
+				}));
+			} else {
+				target.hp = Math.max(0, target.hp - dmg);
+				target.hitFlash = .22;
+				this.hitMarkerTimer = .24;
+				if (spell.slowDuration > 0) target.slowTimer = Math.max(target.slowTimer, spell.slowDuration);
+				target.vel.x += kbDir.x * forceMag * .5;
+				target.vel.z += kbDir.z * forceMag * .5;
+				if (lifeStealHeal > 0) {
+					this.playerHp = Math.min(this.playerMaxHp, this.playerHp + lifeStealHeal);
+					this.spawnBurst(this.playerPos.x, this.playerPos.y + 1.1, this.playerPos.z, 15485081, 8, 3.5);
 				}
-				const kbDir = _v1.set(this.rivalPos.x - hitPos.x, .35, this.rivalPos.z - hitPos.z).normalize();
-				if (this.mode === "lan") {
-					if (this.ws?.readyState === WebSocket.OPEN && this.rivalId) this.ws.send(JSON.stringify({
-						type: "player:hit",
-						targetId: this.rivalId,
-						damage: dmg,
-						spellName: spell.name,
-						knockback: [
-							kbDir.x * spell.knockback * .45,
-							3.2,
-							kbDir.z * spell.knockback * .45
-						]
-					}));
-				} else {
-					this.rivalHp = Math.max(0, this.rivalHp - dmg);
-					this.rivalHitFlash = .22;
-					this.hitMarkerTimer = .24;
-					if (spell.slowDuration > 0) this.rivalSlowTimer = Math.max(this.rivalSlowTimer, spell.slowDuration);
-					this.rivalVel.x += kbDir.x * spell.knockback * .5;
-					this.rivalVel.z += kbDir.z * spell.knockback * .5;
-					sanctumAudio.playHitConfirm(false);
-					if (dmg >= 22) this.hitstopTimer = .045;
-					if (this.rivalHp <= 0) {
-						this.pushFeed(`Banished ${this.rivalName} with ${spell.name}!`, spell.primaryColor);
-						this.spawnBurst(this.rivalPos.x, this.rivalPos.y + 1.1, this.rivalPos.z, 16096779, 32, 9);
-						this.finishSoloRound("player");
-					}
+				sanctumAudio.playHitConfirm(false);
+				triggerHaptic("hit", this.hapticsEnabled);
+				if (dmg >= 22) this.hitstopTimer = .045;
+				if (target.hp <= 0) {
+					target.alive = false;
+					target.rig.root.visible = false;
+					this.selfKills += 1;
+					this.pushFeed(`Banished ${target.name} with ${spell.name}!`, spell.primaryColor);
+					this.spawnBurst(target.pos.x, target.pos.y + 1.1, target.pos.z, 16096779, 32, 9);
+					this.finishSoloRound("player");
 				}
 			}
-		} else if (proj.owner === "rival" && this.mode === "solo" && this.playerHp > 0 && this.blinkIframes <= 0) {
+		}
+	}
+	applyLocalPlayerDamage(rawDmg, sourceName, impactPos, knockbackMag, isPull = false) {
+		let remaining = rawDmg;
+		if (this.playerShield > 0) {
+			const absorbed = Math.min(this.playerShield, remaining);
+			this.playerShield -= absorbed;
+			remaining -= absorbed;
+		}
+		this.playerHp = Math.max(0, this.playerHp - remaining);
+		this.damageFlash = Math.min(1, this.damageFlash + .65);
+		this.shakeTrauma = Math.min(1, this.shakeTrauma + .45);
+		sanctumAudio.playHitConfirm(true);
+		triggerHaptic("damage", this.hapticsEnabled);
+		const dx = isPull ? impactPos.x - this.playerPos.x : this.playerPos.x - impactPos.x;
+		const dz = isPull ? impactPos.z - this.playerPos.z : this.playerPos.z - impactPos.z;
+		const kbDir = _v1.set(dx, .25, dz);
+		if (kbDir.lengthSq() > 1e-4) kbDir.normalize();
+		this.playerVel.x += kbDir.x * knockbackMag * .5;
+		this.playerVel.y += isPull ? 2 : 3;
+		this.playerVel.z += kbDir.z * knockbackMag * .5;
+		if (this.playerHp <= 0) {
+			this.selfAlive = false;
+			this.pushFeed(`Defeated by ${sourceName}`, "#f43f5e");
+			this.finishSoloRound("rival");
+		}
+	}
+	detonateProjectile(proj, hitPos) {
+		const spell = proj.spell;
+		const chargeBoost = 1 + proj.charge * .35;
+		const reflectBoost = proj.reflected ? 1.35 : 1;
+		const overdriveBoost = proj.owner === "player" && this.buffs.overdrive > 0 ? 1.35 : 1;
+		const blastRadius = spell.blastRadius * (1 + proj.charge * .25);
+		this.spawnBurst(hitPos.x, hitPos.y, hitPos.z, spell.primaryHex, 20, 7.5);
+		this.spawnBurst(hitPos.x, hitPos.y, hitPos.z, spell.secondaryHex, 10, 5);
+		this.spawnFlash(hitPos.x, hitPos.y + .3, hitPos.z, spell.primaryHex, 8.5, .24);
+		const structDmg = spell.structureDamage * (1 + proj.charge * .5) * reflectBoost;
+		const shatteredAny = this.applyBlastToBlocks(hitPos, blastRadius, structDmg, spell, proj.owner === "player");
+		const directWizardDmg = spell.damage * chargeBoost * reflectBoost * overdriveBoost;
+		if (proj.owner === "player") this.applyBlastToRemoteWizards(hitPos, blastRadius, directWizardDmg, spell);
+		else if (this.mode === "solo" && this.selfAlive && this.playerHp > 0 && this.blinkIframes <= 0) {
 			const pDist = Math.hypot(hitPos.x - this.playerPos.x, hitPos.y - (this.playerPos.y + 1), hitPos.z - this.playerPos.z);
 			if (pDist <= blastRadius + .5) {
 				let dmg = directWizardDmg * (pDist < 1.15 ? 1 : MathUtils.clamp(1 - pDist / (blastRadius + .8), .25, .85));
@@ -51890,23 +54631,14 @@ var SanctumEngine = class {
 					dmg *= .28;
 					this.pushFeed("Arcane Ward mitigated blast!", "#38bdf8");
 				}
-				this.playerHp = Math.max(0, this.playerHp - dmg);
-				this.damageFlash = Math.min(1, this.damageFlash + .65);
-				this.shakeTrauma = Math.min(1, this.shakeTrauma + .45);
 				if (spell.slowDuration > 0) this.playerSlowTimer = Math.max(this.playerSlowTimer, spell.slowDuration);
 				if (spell.burnDamage > 0) this.playerBurnTimer = 2.5;
-				sanctumAudio.playHitConfirm(true);
-				const kbDir = _v1.set(this.playerPos.x - hitPos.x, .25, this.playerPos.z - hitPos.z).normalize();
-				this.playerVel.x += kbDir.x * spell.knockback * .5;
-				this.playerVel.y += 3;
-				this.playerVel.z += kbDir.z * spell.knockback * .5;
-				if (this.playerHp <= 0) {
-					this.pushFeed(`Defeated by ${this.rivalName}'s ${spell.name}`, "#f43f5e");
-					this.finishSoloRound("rival");
-				}
+				const isPull = spell.pullForce > spell.knockback;
+				this.applyLocalPlayerDamage(dmg, `Archmage Valen's ${spell.name}`, hitPos, isPull ? spell.pullForce : spell.knockback, isPull);
 			}
 		}
 		sanctumAudio.playImpact(blastRadius > 3, shatteredAny);
+		if (shatteredAny) triggerHaptic("quake", this.hapticsEnabled);
 		const camDist = this.playerPos.distanceTo(hitPos);
 		if (camDist < 18) this.shakeTrauma = Math.min(1, this.shakeTrauma + (shatteredAny ? .42 : .18) * (1 - camDist / 20));
 	}
@@ -51918,24 +54650,27 @@ var SanctumEngine = class {
 	shatterDestructibleVisual(vis, rune) {
 		const bp = vis.blueprint;
 		this.scene.remove(vis.group);
+		disposeObject3D(vis.group);
 		this.destructibles.delete(bp.id);
 		this.blocksDestroyed += 1;
-		const chunkColor = bp.kind === "obelisk" ? 3718648 : bp.kind === "bastion" ? 13802580 : 10916995;
+		const theme = ARENA_THEMES[this.arenaId];
+		const chunkColor = bp.kind === "obelisk" ? theme.obeliskTint : bp.kind === "bastion" ? theme.bastionTint : theme.stoneTint;
 		this.spawnDebrisExplosion(bp.x, bp.y + bp.height * .5, bp.z, chunkColor, bp.kind === "obelisk" ? 18 : 14);
-		this.spawnBurst(bp.x, bp.y + bp.height * .5, bp.z, bp.kind === "obelisk" ? 6809849 : RUNE_META[rune].hex, 18, 7.2);
+		this.spawnBurst(bp.x, bp.y + bp.height * .5, bp.z, bp.kind === "obelisk" ? theme.obeliskTint : RUNE_META[rune].hex, 18, 7.2);
 		if (bp.kind === "obelisk") this.hitstopTimer = Math.max(this.hitstopTimer, .04);
 		for (const other of this.destructibles.values()) {
 			const ob = other.blueprint;
 			if (!ob.destroyed && Math.hypot(ob.x - bp.x, ob.z - bp.z) < .4 && ob.y > bp.y + .1) {
-				ob.y = Math.max(groundHeightAt(ob.x, ob.z), ob.y - bp.height);
+				ob.y = Math.max(groundHeightAt(ob.x, ob.z, this.arenaId), ob.y - bp.height);
 				other.baseY = ob.y;
 			}
 		}
 		this.emitHud();
 	}
 	spawnDebrisExplosion(x, y, z, colorHex, count) {
+		const scaledCount = Math.max(3, Math.round(count * this.particleScale));
 		let spawned = 0;
-		for (let i = 0; i < this.debrisCount && spawned < count; i++) {
+		for (let i = 0; i < this.debrisCount && spawned < scaledCount; i++) {
 			const d = this.debrisPool[i];
 			if (!d.active) {
 				d.active = true;
@@ -51956,8 +54691,9 @@ var SanctumEngine = class {
 		if (this.debrisMesh.instanceColor) this.debrisMesh.instanceColor.needsUpdate = true;
 	}
 	spawnBurst(x, y, z, colorHex, count, speed) {
+		const scaledCount = Math.max(1, Math.round(count * this.particleScale));
 		let spawned = 0;
-		for (let i = 0; i < this.particleCount && spawned < count; i++) {
+		for (let i = 0; i < this.particleCount && spawned < scaledCount; i++) {
 			const p = this.particlePool[i];
 			if (!p.active) {
 				p.active = true;
@@ -52107,7 +54843,7 @@ var SanctumEngine = class {
 			const camAngle = this.elapsed * .14;
 			this.camera.position.set(Math.cos(camAngle) * 23.5, 10.5 + Math.sin(this.elapsed * .35) * 1.4, Math.sin(camAngle) * 23.5);
 			this.camera.lookAt(0, 2.2, 0);
-			this.animateRivalVisuals(dt);
+			this.animateRemoteWizards(dt);
 			this.stepPools(dt);
 			return;
 		}
@@ -52123,11 +54859,14 @@ var SanctumEngine = class {
 		}
 		if (this.phase === "playing") {
 			this.stepPlayer(dt);
-			if (this.mode === "solo") this.stepSoloAi(dt);
-			else this.stepLanNetworking(dt);
+			if (this.mode === "solo") {
+				this.stepSoloAi(dt);
+				this.stepSoloArenaDirector(dt);
+			} else this.stepLanNetworking(dt);
 			this.stepProjectiles(dt);
+			this.stepPowerupsAndEvents(dt);
 		}
-		this.animateRivalVisuals(dt);
+		this.animateRemoteWizards(dt);
 		this.animateFirstPersonHands(dt);
 		this.stepPools(dt);
 		this.hitMarkerTimer = Math.max(0, this.hitMarkerTimer - dt);
@@ -52136,7 +54875,7 @@ var SanctumEngine = class {
 		this.shakeTrauma = Math.max(0, this.shakeTrauma - dt * 1.9);
 		this.recoilKick = MathUtils.damp(this.recoilKick, 0, 12, dt);
 		this.fovKick = MathUtils.damp(this.fovKick, 0, 8, dt);
-		const targetFov = 76 + this.fovKick - (this.isCharging ? 4.5 : 0);
+		const targetFov = 76 + this.fovKick + (this.buffs.zephyr > 0 ? 4.5 : 0) - (this.isCharging ? 4.5 : 0);
 		if (Math.abs(this.camera.fov - targetFov) > .05) {
 			this.camera.fov = MathUtils.damp(this.camera.fov, targetFov, 10, dt);
 			this.camera.updateProjectionMatrix();
@@ -52148,17 +54887,28 @@ var SanctumEngine = class {
 		}
 	}
 	stepPlayer(dt) {
+		if (this.mode === "lan" && !this.selfAlive) {
+			this.fpHands.root.visible = false;
+			const orbitAng = this.elapsed * .28;
+			this.camera.position.set(Math.cos(orbitAng) * 22, 12.5 + Math.sin(this.elapsed * .5) * 1.2, Math.sin(orbitAng) * 22);
+			this.camera.lookAt(0, 2, 0);
+			return;
+		}
 		if (this.mode === "solo") {
 			this.roundTimer = Math.max(0, this.roundTimer - dt);
 			if (this.roundTimer <= 0) {
-				const winner = this.playerHp > this.rivalHp ? "player" : this.rivalHp > this.playerHp ? "rival" : "draw";
+				const ai = this.remoteWizards.get(this.soloAiId);
+				const aiHp = ai ? ai.hp : 0;
+				const winner = this.playerHp > aiHp ? "player" : aiHp > this.playerHp ? "rival" : "draw";
 				this.finishSoloRound(winner);
 				return;
 			}
 		}
-		for (let i = 0; i < 3; i++) this.slotCooldowns[i] = Math.max(0, this.slotCooldowns[i] - dt);
-		this.wardCooldown = Math.max(0, this.wardCooldown - dt);
-		this.blinkCooldown = Math.max(0, this.blinkCooldown - dt);
+		const overchargeActive = this.activeEvent?.kind === "mana_overcharge";
+		const cooldownRate = (this.buffs.aether > 0 ? 1.55 : 1) * (overchargeActive ? 1.35 : 1);
+		for (let i = 0; i < 3; i++) this.slotCooldowns[i] = Math.max(0, this.slotCooldowns[i] - dt * cooldownRate);
+		this.wardCooldown = Math.max(0, this.wardCooldown - dt * cooldownRate);
+		this.blinkCooldown = Math.max(0, this.blinkCooldown - dt * cooldownRate);
 		this.blinkIframes = Math.max(0, this.blinkIframes - dt);
 		this.playerSlowTimer = Math.max(0, this.playerSlowTimer - dt);
 		if (this.wardTimer > 0) {
@@ -52174,9 +54924,10 @@ var SanctumEngine = class {
 				this.playerHp = Math.max(1, this.playerHp - 2);
 			}
 		}
-		const manaRegen = this.isCharging ? 5 : 15;
+		const manaMult = (this.buffs.aether > 0 ? 2.5 : 1) * (overchargeActive ? 2.2 : 1);
+		const manaRegen = (this.isCharging ? 5 : 15) * manaMult;
 		this.playerMana = Math.min(this.playerMaxMana, this.playerMana + manaRegen * dt);
-		const speedBase = this.playerSlowTimer > 0 ? 5.2 : 8.6;
+		const speedBase = (this.playerSlowTimer > 0 ? 5.2 : 8.6) * (this.buffs.zephyr > 0 ? 1.35 : 1);
 		const speed = this.isCharging ? speedBase * .78 : speedBase;
 		this.getMoveDirection(_v1);
 		const accel = this.onGround ? 14 : 6;
@@ -52185,18 +54936,20 @@ var SanctumEngine = class {
 		if (this.onGround) this.coyoteTimer = .11;
 		else this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
 		if (this.jumpBufferTimer > 0) this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
+		const lowGrav = this.activeEvent?.kind === "low_gravity";
 		if (this.jumpBufferTimer > 0 && this.coyoteTimer > 0) {
-			this.playerVel.y = 8.4;
+			const baseJump = lowGrav ? 10.2 : 8.4;
+			this.playerVel.y = baseJump * (this.buffs.zephyr > 0 ? 1.22 : 1);
 			this.onGround = false;
 			this.coyoteTimer = 0;
 			this.jumpBufferTimer = 0;
 		}
-		this.playerVel.y -= 22 * dt;
+		this.playerVel.y -= (lowGrav ? 10.5 : 22) * dt;
 		this.playerPos.x += this.playerVel.x * dt;
 		this.playerPos.z += this.playerVel.z * dt;
 		this.playerPos.y += this.playerVel.y * dt;
 		this.resolveArenaAndBlockCollisions(this.playerPos, this.playerRadius);
-		let floorY = groundHeightAt(this.playerPos.x, this.playerPos.z);
+		let floorY = groundHeightAt(this.playerPos.x, this.playerPos.z, this.arenaId);
 		for (const vis of this.destructibles.values()) {
 			const bp = vis.blueprint;
 			if (bp.destroyed) continue;
@@ -52233,17 +54986,18 @@ var SanctumEngine = class {
 		this.camera.quaternion.setFromEuler(_euler);
 	}
 	stepSoloAi(dt) {
-		if (this.rivalHp <= 0) return;
-		this.rivalSlowTimer = Math.max(0, this.rivalSlowTimer - dt);
+		const ai = this.remoteWizards.get(this.soloAiId);
+		if (!ai || !ai.alive || ai.hp <= 0) return;
+		ai.slowTimer = Math.max(0, ai.slowTimer - dt);
 		this.aiWardCooldown = Math.max(0, this.aiWardCooldown - dt);
 		if (this.aiWardTimer > 0) {
 			this.aiWardTimer = Math.max(0, this.aiWardTimer - dt);
-			this.rivalWarding = this.aiWardTimer > 0;
+			ai.warding = this.aiWardTimer > 0;
 		}
-		const toPlayerX = this.playerPos.x - this.rivalPos.x;
-		const toPlayerZ = this.playerPos.z - this.rivalPos.z;
+		const toPlayerX = this.playerPos.x - ai.pos.x;
+		const toPlayerZ = this.playerPos.z - ai.pos.z;
 		const dist = Math.hypot(toPlayerX, toPlayerZ);
-		this.rivalTargetYaw = Math.atan2(toPlayerX, toPlayerZ);
+		ai.targetYaw = Math.atan2(toPlayerX, toPlayerZ);
 		this.aiStrafeTimer -= dt;
 		if (this.aiStrafeTimer <= 0) {
 			this.aiStrafeTimer = 1.1 + Math.random() * 1.4;
@@ -52256,20 +55010,21 @@ var SanctumEngine = class {
 		let radialPush = 0;
 		if (dist > 19) radialPush = .65;
 		else if (dist < 10) radialPush = -.65;
-		const aiSpeed = this.rivalSlowTimer > 0 ? 3.5 : 5.8 + (this.roundNumber - 1) * .45;
+		const aiSpeed = ai.slowTimer > 0 ? 3.5 : 5.8 + (this.roundNumber - 1) * .45;
 		const desiredVx = (strafeX * .85 + dirX * radialPush) * aiSpeed;
 		const desiredVz = (strafeZ * .85 + dirZ * radialPush) * aiSpeed;
-		this.rivalVel.x = MathUtils.damp(this.rivalVel.x, desiredVx, 7, dt);
-		this.rivalVel.z = MathUtils.damp(this.rivalVel.z, desiredVz, 7, dt);
-		this.rivalPos.x += this.rivalVel.x * dt;
-		this.rivalPos.z += this.rivalVel.z * dt;
-		this.resolveArenaAndBlockCollisions(this.rivalPos, .65);
-		this.rivalPos.y = groundHeightAt(this.rivalPos.x, this.rivalPos.z);
-		if (this.aiWardCooldown <= 0 && !this.rivalWarding) {
-			for (const p of this.projectiles) if (p.owner === "player" && p.pos.distanceTo(this.rivalPos) < 6.5) {
+		ai.vel.x = MathUtils.damp(ai.vel.x, desiredVx, 7, dt);
+		ai.vel.z = MathUtils.damp(ai.vel.z, desiredVz, 7, dt);
+		ai.pos.x += ai.vel.x * dt;
+		ai.pos.z += ai.vel.z * dt;
+		this.resolveArenaAndBlockCollisions(ai.pos, .65);
+		ai.pos.y = groundHeightAt(ai.pos.x, ai.pos.z, this.arenaId);
+		ai.targetPos.copy(ai.pos);
+		if (this.aiWardCooldown <= 0 && !ai.warding) {
+			for (const p of this.projectiles) if (p.owner === "player" && p.pos.distanceTo(ai.pos) < 6.5) {
 				if (Math.random() < .35 + this.roundNumber * .08) {
 					this.aiWardTimer = .65;
-					this.rivalWarding = true;
+					ai.warding = true;
 					this.aiWardCooldown = 5.2;
 				}
 				break;
@@ -52277,24 +55032,24 @@ var SanctumEngine = class {
 		}
 		if (this.aiWindupTimer > 0 && this.aiPendingSpell) {
 			this.aiWindupTimer -= dt;
-			this.rivalCharging = 1 - Math.max(0, this.aiWindupTimer / this.aiWindupDuration);
+			ai.charging = 1 - Math.max(0, this.aiWindupTimer / this.aiWindupDuration);
 			if (this.aiWindupTimer <= 0) {
 				const spell = this.aiPendingSpell;
 				this.aiPendingSpell = null;
-				this.rivalCharging = 0;
-				const origin = new Vector3(this.rivalPos.x + dirX * .85, this.rivalPos.y + 1.38, this.rivalPos.z + dirZ * .85);
+				ai.charging = 0;
+				const origin = new Vector3(ai.pos.x + dirX * .85, ai.pos.y + 1.38, ai.pos.z + dirZ * .85);
 				const travelEst = dist / Math.max(12, spell.speed);
 				const aimX = this.playerPos.x + this.playerVel.x * travelEst * .35;
 				const aimY = this.playerPos.y + 1.25;
 				const aimZ = this.playerPos.z + this.playerVel.z * travelEst * .35;
 				const vel = new Vector3(aimX - origin.x, aimY - origin.y, aimZ - origin.z).normalize().multiplyScalar(spell.speed * .86);
 				if (spell.recipe.shape === "mortar") vel.y += 4.8;
-				this.spawnProjectile("rival", spell, origin, vel, .25);
+				this.spawnProjectile("remote", ai.id, ai.team, spell, origin, vel, .25);
 				sanctumAudio.playCast(spell.recipe.runeA, .3);
 				this.aiCastCooldown = Math.max(1.05, 2.25 - this.roundNumber * .18 + Math.random() * .7);
 			}
 		} else {
-			this.rivalCharging = 0;
+			ai.charging = 0;
 			this.aiCastCooldown -= dt;
 			if (this.aiCastCooldown <= 0) {
 				const aiSpells = [
@@ -52321,25 +55076,25 @@ var SanctumEngine = class {
 					},
 					{
 						id: "ai4",
-						runeA: "fulgur",
-						runeB: "terra",
+						runeA: "umbra",
+						runeB: "fulgur",
 						shape: "orb",
 						augment: "overcharge"
 					}
 				];
 				const pick = aiSpells[Math.floor(Math.random() * aiSpells.length)];
 				this.aiPendingSpell = computeSpell(pick);
-				this.rivalActiveRune = pick.runeA;
+				ai.activeRune = pick.runeA;
 				this.aiWindupDuration = Math.max(.45, .64 - this.roundNumber * .04);
 				this.aiWindupTimer = this.aiWindupDuration;
 			}
 		}
 	}
 	stepLanNetworking(dt) {
-		if (this.rivalConnected) {
-			this.rivalPos.x = MathUtils.damp(this.rivalPos.x, this.rivalTargetPos.x, 14, dt);
-			this.rivalPos.y = MathUtils.damp(this.rivalPos.y, this.rivalTargetPos.y, 14, dt);
-			this.rivalPos.z = MathUtils.damp(this.rivalPos.z, this.rivalTargetPos.z, 14, dt);
+		for (const w of this.remoteWizards.values()) {
+			w.pos.x = MathUtils.damp(w.pos.x, w.targetPos.x, 14, dt);
+			w.pos.y = MathUtils.damp(w.pos.y, w.targetPos.y, 14, dt);
+			w.pos.z = MathUtils.damp(w.pos.z, w.targetPos.z, 14, dt);
 		}
 		if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
 		this.lanSyncAccum += dt;
@@ -52367,60 +55122,64 @@ var SanctumEngine = class {
 		}
 	}
 	stepProjectiles(dt) {
+		const lowGrav = this.activeEvent?.kind === "low_gravity";
 		for (let i = this.projectiles.length - 1; i >= 0; i--) {
 			const p = this.projectiles[i];
 			p.age += dt;
 			if (p.age >= p.maxAge) {
 				this.scene.remove(p.mesh);
+				disposeObject3D(p.mesh);
 				this.projectiles.splice(i, 1);
 				continue;
 			}
-			p.vel.y -= p.spell.gravity * dt;
+			p.vel.y -= p.spell.gravity * (lowGrav ? .45 : 1) * dt;
 			const stepDist = p.vel.length() * dt;
 			const subSteps = Math.max(1, Math.ceil(stepDist / .45));
 			const subDt = dt / subSteps;
 			let collided = false;
 			for (let s = 0; s < subSteps; s++) {
 				p.pos.addScaledVector(p.vel, subDt);
-				if (p.owner === "rival" && this.wardTimer > 0) {
-					if (p.pos.distanceTo(this.camera.position) < 2.25) {
-						if (this.wardElapsed <= this.wardPerfectWindow) {
-							p.owner = "player";
-							p.reflected = true;
-							p.age = 0;
-							_euler.set(this.playerPitch, this.playerYaw, 0, "YXZ");
-							_fwd.set(0, 0, -1).applyEuler(_euler).normalize();
-							const newSpd = Math.max(36, p.vel.length() * 1.45);
-							p.vel.copy(_fwd).multiplyScalar(newSpd);
-							p.pos.copy(this.camera.position).addScaledVector(_fwd, 1.4);
-							this.parryCount += 1;
-							this.parryBannerTimer = 1.15;
-							this.hitstopTimer = .058;
-							this.shakeTrauma = Math.min(1, this.shakeTrauma + .32);
-							this.playerMana = Math.min(this.playerMaxMana, this.playerMana + 28);
-							this.spawnBurst(p.pos.x, p.pos.y, p.pos.z, 16707722, 24, 7.5);
-							sanctumAudio.playPerfectParry();
-							this.pushFeed("PERFECT PARRY! Spell deflected (+28 Mana)", "#facc15");
-							if (this.mode === "lan" && this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({
-								type: "spell:parry",
-								origin: [
-									p.pos.x,
-									p.pos.y,
-									p.pos.z
-								],
-								velocity: [
-									p.vel.x,
-									p.vel.y,
-									p.vel.z
-								],
-								recipe: p.spell.recipe
-							}));
-							this.emitHud();
-							break;
-						}
+				const isEnemyToSelf = p.owner === "remote" && !(this.mode === "lan" && this.lanMode === "teams" && p.ownerTeam === this.selfTeam);
+				if (isEnemyToSelf && this.selfAlive && this.wardTimer > 0) {
+					if (p.pos.distanceTo(this.camera.position) < 2.25 && this.wardElapsed <= this.wardPerfectWindow) {
+						p.owner = "player";
+						p.ownerId = this.selfLanId ?? "self";
+						p.ownerTeam = this.selfTeam;
+						p.reflected = true;
+						p.age = 0;
+						_euler.set(this.playerPitch, this.playerYaw, 0, "YXZ");
+						_fwd.set(0, 0, -1).applyEuler(_euler).normalize();
+						const newSpd = Math.max(36, p.vel.length() * 1.45);
+						p.vel.copy(_fwd).multiplyScalar(newSpd);
+						p.pos.copy(this.camera.position).addScaledVector(_fwd, 1.4);
+						this.parryCount += 1;
+						this.parryBannerTimer = 1.15;
+						this.hitstopTimer = .058;
+						this.shakeTrauma = Math.min(1, this.shakeTrauma + .32);
+						this.playerMana = Math.min(this.playerMaxMana, this.playerMana + 28);
+						this.spawnBurst(p.pos.x, p.pos.y, p.pos.z, 16707722, 24, 7.5);
+						sanctumAudio.playPerfectParry();
+						triggerHaptic("parry", this.hapticsEnabled);
+						this.pushFeed("PERFECT PARRY! Spell deflected (+28 Mana)", "#facc15");
+						if (this.mode === "lan" && this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({
+							type: "spell:parry",
+							origin: [
+								p.pos.x,
+								p.pos.y,
+								p.pos.z
+							],
+							velocity: [
+								p.vel.x,
+								p.vel.y,
+								p.vel.z
+							],
+							recipe: p.spell.recipe
+						}));
+						this.emitHud();
+						break;
 					}
 				}
-				const gY = groundHeightAt(p.pos.x, p.pos.z);
+				const gY = groundHeightAt(p.pos.x, p.pos.z, this.arenaId);
 				if (p.pos.y <= gY + .12 && Math.hypot(p.pos.x, p.pos.z) <= 27.5) {
 					collided = true;
 					break;
@@ -52429,13 +55188,18 @@ var SanctumEngine = class {
 					collided = true;
 					break;
 				}
-				if (p.owner === "player" && this.rivalConnected && this.rivalHp > 0) {
-					if (Math.hypot(p.pos.x - this.rivalPos.x, p.pos.y - (this.rivalPos.y + 1.05), p.pos.z - this.rivalPos.z) < .92 + p.spell.projectileRadius) {
-						collided = true;
-						break;
+				if (p.owner === "player") {
+					for (const target of this.remoteWizards.values()) {
+						if (!target.alive || target.hp <= 0) continue;
+						if (this.mode === "lan" && this.lanMode === "teams" && target.team === this.selfTeam) continue;
+						if (Math.hypot(p.pos.x - target.pos.x, p.pos.y - (target.pos.y + 1.05), p.pos.z - target.pos.z) < .92 + p.spell.projectileRadius) {
+							collided = true;
+							break;
+						}
 					}
+					if (collided) break;
 				}
-				if (p.owner === "rival" && this.blinkIframes <= 0) {
+				if (isEnemyToSelf && this.selfAlive && this.blinkIframes <= 0) {
 					if (Math.hypot(p.pos.x - this.playerPos.x, p.pos.y - (this.playerPos.y + 1.05), p.pos.z - this.playerPos.z) < .78 + p.spell.projectileRadius) {
 						collided = true;
 						break;
@@ -52445,6 +55209,7 @@ var SanctumEngine = class {
 			if (collided) {
 				this.detonateProjectile(p, p.pos);
 				this.scene.remove(p.mesh);
+				disposeObject3D(p.mesh);
 				this.projectiles.splice(i, 1);
 				continue;
 			}
@@ -52455,39 +55220,40 @@ var SanctumEngine = class {
 				_v2.copy(p.pos).add(p.vel);
 				p.mesh.lookAt(_v2);
 			}
-			if (Math.random() < .45) this.spawnBurst(p.pos.x, p.pos.y, p.pos.z, p.reflected ? 16707722 : p.spell.primaryHex, 1, 1.4);
+			if (Math.random() < .45 * this.particleScale) this.spawnBurst(p.pos.x, p.pos.y, p.pos.z, p.reflected ? 16707722 : p.spell.primaryHex, 1, 1.4);
 		}
 	}
-	animateRivalVisuals(dt) {
-		if (!this.rivalRig.root.visible) return;
-		this.rivalRig.root.position.copy(this.rivalPos);
-		let diff = this.rivalTargetYaw - this.rivalYaw;
-		while (diff > Math.PI) diff -= Math.PI * 2;
-		while (diff < -Math.PI) diff += Math.PI * 2;
-		this.rivalYaw += diff * Math.min(1, dt * 10);
-		this.rivalRig.bodyGroup.rotation.y = this.rivalYaw;
-		this.rivalRig.bodyGroup.position.y = Math.sin(this.elapsed * 3.2) * .06;
-		this.rivalRig.halo.rotation.z += dt * 1.6;
-		this.rivalRig.leftHand.position.y = 1.25 + Math.sin(this.elapsed * 4.2) * .07;
-		this.rivalRig.rightHand.position.y = 1.25 + Math.cos(this.elapsed * 4.2) * .07;
-		if (this.rivalCharging > .02) {
-			this.rivalRig.chargeOrb.visible = true;
-			const sc = .35 + this.rivalCharging * 1.15;
-			this.rivalRig.chargeOrb.scale.setScalar(sc);
-			this.rivalRig.chargeOrb.rotation.y += dt * 8;
-			this.rivalRig.chargeOrbMat.emissive.setHex(RUNE_META[this.rivalActiveRune].hex);
-		} else this.rivalRig.chargeOrb.visible = false;
-		this.rivalRig.wardMesh.visible = this.rivalWarding;
-		if (this.rivalWarding) this.rivalRig.wardMesh.rotation.y += dt * 2.5;
-		if (this.rivalHitFlash > 0) {
-			this.rivalHitFlash = Math.max(0, this.rivalHitFlash - dt);
-			this.rivalRig.robeMat.emissive.setHex(16733491);
-			this.rivalRig.robeMat.emissiveIntensity = this.rivalHitFlash * 5;
-		} else this.rivalRig.robeMat.emissiveIntensity = 0;
-		this.rivalRig.hpBarGroup.lookAt(this.camera.position);
-		const hpRatio = MathUtils.clamp(this.rivalHp / this.rivalMaxHp, 0, 1);
-		this.rivalRig.hpBarFill.scale.x = Math.max(.001, hpRatio);
-		this.rivalRig.hpBarFill.position.x = -(1 - hpRatio) * .55;
+	animateRemoteWizards(dt) {
+		for (const w of this.remoteWizards.values()) {
+			if (!w.rig.root.visible) continue;
+			w.rig.root.position.copy(w.pos);
+			let diff = w.targetYaw - w.yaw;
+			while (diff > Math.PI) diff -= Math.PI * 2;
+			while (diff < -Math.PI) diff += Math.PI * 2;
+			w.yaw += diff * Math.min(1, dt * 10);
+			w.rig.bodyGroup.rotation.y = w.yaw;
+			w.rig.bodyGroup.position.y = Math.sin(this.elapsed * 3.2 + w.slotIndex) * .06;
+			w.rig.halo.rotation.z += dt * 1.6;
+			w.rig.leftHand.position.y = 1.25 + Math.sin(this.elapsed * 4.2 + w.slotIndex) * .07;
+			w.rig.rightHand.position.y = 1.25 + Math.cos(this.elapsed * 4.2 + w.slotIndex) * .07;
+			if (w.charging > .02) {
+				w.rig.chargeOrb.visible = true;
+				w.rig.chargeOrb.scale.setScalar(.35 + w.charging * 1.15);
+				w.rig.chargeOrb.rotation.y += dt * 8;
+				w.rig.chargeOrbMat.emissive.setHex(RUNE_META[w.activeRune].hex);
+			} else w.rig.chargeOrb.visible = false;
+			w.rig.wardMesh.visible = w.warding;
+			if (w.warding) w.rig.wardMesh.rotation.y += dt * 2.5;
+			if (w.hitFlash > 0) {
+				w.hitFlash = Math.max(0, w.hitFlash - dt);
+				w.rig.robeMat.emissive.setHex(16733491);
+				w.rig.robeMat.emissiveIntensity = w.hitFlash * 5;
+			} else w.rig.robeMat.emissiveIntensity = 0;
+			w.rig.hpBarGroup.lookAt(this.camera.position);
+			const hpRatio = MathUtils.clamp(w.hp / w.maxHp, 0, 1);
+			w.rig.hpBarFill.scale.x = Math.max(.001, hpRatio);
+			w.rig.hpBarFill.position.x = -(1 - hpRatio) * .55;
+		}
 	}
 	animateFirstPersonHands(dt) {
 		if (!this.fpHands.root.visible) return;
@@ -52528,7 +55294,7 @@ var SanctumEngine = class {
 			}
 			d.vel.y -= 19.5 * dt;
 			d.pos.addScaledVector(d.vel, dt);
-			const floorY = groundHeightAt(d.pos.x, d.pos.z) + d.scale * .2;
+			const floorY = groundHeightAt(d.pos.x, d.pos.z, this.arenaId) + d.scale * .2;
 			if (d.pos.y < floorY && Math.hypot(d.pos.x, d.pos.z) <= 27) {
 				d.pos.y = floorY;
 				d.vel.y = Math.abs(d.vel.y) * .38;
@@ -52579,26 +55345,73 @@ var SanctumEngine = class {
 		window.addEventListener("resize", this.onResize);
 		window.addEventListener("mousemove", this.onMouseMove);
 		window.addEventListener("mouseup", this.onMouseUp);
+		window.addEventListener("devicemotion", this.onDeviceMotion);
 		document.addEventListener("pointerlockchange", this.onPointerLockChange);
 		this.renderer.domElement.addEventListener("mousedown", this.onMouseDown);
 		this.renderer.domElement.addEventListener("contextmenu", this.onContextMenu);
 		this.renderer.domElement.addEventListener("wheel", this.onWheel, { passive: true });
+		this.renderer.domElement.addEventListener("webglcontextlost", this.onContextLost);
+		this.renderer.domElement.addEventListener("webglcontextrestored", this.onContextRestored);
+	}
+	buildRoster() {
+		const roster = [{
+			id: this.selfLanId ?? "self",
+			name: this.selfName,
+			slotIndex: this.selfSlotIndex,
+			team: this.selfTeam,
+			hp: Math.ceil(this.playerHp),
+			maxHp: this.playerMaxHp,
+			shield: Math.ceil(this.playerShield),
+			alive: this.selfAlive,
+			kills: this.selfKills,
+			roundsWon: this.playerRounds,
+			isSelf: true,
+			isHost: this.isHost
+		}];
+		for (const w of this.remoteWizards.values()) roster.push({
+			id: w.id,
+			name: w.name,
+			slotIndex: w.slotIndex,
+			team: w.team,
+			hp: Math.ceil(w.hp),
+			maxHp: w.maxHp,
+			shield: Math.ceil(w.shield),
+			alive: w.alive,
+			kills: w.kills,
+			roundsWon: w.roundsWon,
+			isSelf: false,
+			isHost: w.isHost
+		});
+		roster.sort((a, b) => a.slotIndex - b.slotIndex);
+		return roster;
 	}
 	emitHud() {
 		const activeRecipe = this.grimoire[this.activeSlot];
+		const primaryRival = Array.from(this.remoteWizards.values())[0] ?? null;
+		const roster = this.buildRoster();
 		this.callbacks.onHudUpdate({
 			phase: this.phase,
 			mode: this.mode,
+			arenaId: this.arenaId,
+			lanMode: this.lanMode,
+			eventsEnabled: this.eventsEnabled,
 			hp: Math.ceil(this.playerHp),
 			maxHp: this.playerMaxHp,
+			shield: Math.ceil(this.playerShield),
+			maxShield: this.playerMaxShield,
 			mana: Math.floor(this.playerMana),
 			maxMana: this.playerMaxMana,
-			rivalName: this.rivalName,
-			rivalHp: Math.ceil(this.rivalHp),
-			rivalMaxHp: this.rivalMaxHp,
-			rivalConnected: this.rivalConnected,
+			selfAlive: this.selfAlive,
+			selfTeam: this.selfTeam,
+			isHost: this.isHost,
+			rivalName: primaryRival ? primaryRival.name : "Waiting...",
+			rivalHp: primaryRival ? Math.ceil(primaryRival.hp) : 0,
+			rivalMaxHp: primaryRival ? primaryRival.maxHp : 100,
+			rivalConnected: this.remoteWizards.size > 0,
 			playerRounds: this.playerRounds,
-			rivalRounds: this.rivalRounds,
+			rivalRounds: primaryRival ? primaryRival.roundsWon : this.rivalRounds,
+			teamRounds: [this.teamRounds[0], this.teamRounds[1]],
+			roster,
 			roundNumber: this.roundNumber,
 			roundsToWin: this.roundsToWin,
 			roundTimer: Math.ceil(this.roundTimer),
@@ -52625,6 +55438,10 @@ var SanctumEngine = class {
 			damageFlash: this.damageFlash,
 			roundWinner: this.roundWinner,
 			matchWinner: this.matchWinner,
+			roundWinnerLabel: this.roundWinnerLabel,
+			matchWinnerLabel: this.matchWinnerLabel,
+			activeEvent: this.activeEvent ? { ...this.activeEvent } : null,
+			buffs: { ...this.buffs },
 			roomCode: this.roomCode,
 			pingMs: this.pingMs,
 			feed: this.feed
@@ -52642,10 +55459,21 @@ var SanctumEngine = class {
 		window.removeEventListener("resize", this.onResize);
 		window.removeEventListener("mousemove", this.onMouseMove);
 		window.removeEventListener("mouseup", this.onMouseUp);
+		window.removeEventListener("devicemotion", this.onDeviceMotion);
 		document.removeEventListener("pointerlockchange", this.onPointerLockChange);
 		this.renderer.domElement.removeEventListener("mousedown", this.onMouseDown);
 		this.renderer.domElement.removeEventListener("contextmenu", this.onContextMenu);
 		this.renderer.domElement.removeEventListener("wheel", this.onWheel);
+		this.renderer.domElement.removeEventListener("webglcontextlost", this.onContextLost);
+		this.renderer.domElement.removeEventListener("webglcontextrestored", this.onContextRestored);
+		this.clearProjectiles();
+		this.clearNovas();
+		this.clearMeteors();
+		this.clearPowerups();
+		this.clearRemoteWizards();
+		for (const vis of this.destructibles.values()) disposeObject3D(vis.group);
+		if (this.arenaGroup) disposeObject3D(this.arenaGroup);
+		if (this.fpHands) disposeObject3D(this.fpHands.root);
 		this.textures.dispose();
 		this.renderer.dispose();
 		if (this.renderer.domElement.parentNode === this.container) this.container.removeChild(this.renderer.domElement);
@@ -52677,12 +55505,13 @@ var STRINGS = {
 	en: {
 		appTitleUpper: "SHATTERED",
 		appTitleLower: "SANCTUM",
-		subtitle: "First-Person Spellweaving PvP · Destructible Stone · Offline Wi-Fi LAN",
+		subtitle: "4-Player Spellweaving PvP · 3 Destructible Arenas · Offline Wi-Fi LAN",
 		enterDuel: "Enter Duel",
 		lanArena: "Wi-Fi LAN Arena",
 		grimoireForge: "Grimoire Forge",
 		controls: "Controls",
 		languageToggle: "العربية",
+		arenaSelectLabel: "Select Arena",
 		touchHint: "Drag anywhere to aim · Hold Cast to charge & aim · Tap Controls above to customize",
 		desktopHint: "WASD Move · LMB Cast (Hold Charge) · RMB / F Parry · Shift Blink · 1–3 Spells · Q/E Weave · Esc Pause",
 		muteAudio: "Mute audio",
@@ -52692,26 +55521,45 @@ var STRINGS = {
 		roundLabel: "ROUND",
 		hpShort: "HP",
 		mpShort: "MP",
+		shShort: "SH",
 		vitality: "Vitality",
 		arcaneMana: "Arcane Mana",
+		arcaneShield: "Shield",
 		ruinsShattered: "RUINS SHATTERED",
 		roomLabel: "ROOM",
 		rmbParry: "RMB Parry",
 		shiftBlink: "Shift Blink",
 		liveWeave: "Live Weave",
-		waitingForFriend: "Waiting for player on local Wi-Fi",
+		waitingForFriend: "Waiting for wizards on local Wi-Fi (up to 4)",
 		roomCodeTag: "Room",
 		hostAddressTag: "Wi-Fi Host",
-		copyInvite: "Copy Invite Link",
+		copyInvite: "Copy Invite",
 		copied: "Copied!",
 		perfectParryBanner: "PERFECT PARRY · DEFLECTED",
 		clickToLock: "Click arena to lock aim · Drag also supported",
 		castLabel: "CAST",
 		parryLabel: "PARRY",
+		spectatingTitle: "SPECTATING ROUND",
+		spectatingSub: "Awaiting round conclusion — pillars restore next round",
+		teamSolar: "Solar Vanguard",
+		teamAstral: "Astral Covenant",
+		teamSolarShort: "SOLAR",
+		teamAstralShort: "ASTRAL",
+		modeFfa: "FFA",
+		modeTeams: "2v2",
+		modeFfaFull: "Free-for-All (Up to 4)",
+		modeTeamsFull: "2v2 Teams",
+		swapTeam: "Swap Team",
+		startMatchBtn: "Start / Reset",
+		eventsLabel: "Events & Relics",
+		eventsOn: "Events: On",
+		eventsOff: "Events: Off",
+		aliveTag: "ALIVE",
+		outTag: "OUT",
 		sanctumPaused: "Sanctum Paused",
-		pauseSubtitle: "Adjust touch layout, camera sensitivity, language, or reforge spells.",
+		pauseSubtitle: "Adjust touch layout, camera, gyro, graphics, language, or reforge spells.",
 		resumeDuel: "Resume Duel",
-		customizeControls: "Customize Controls & Camera",
+		customizeControls: "Controls, Gyro & Graphics",
 		touchOn: "Touch: On",
 		touchOff: "Touch: Off",
 		titleShort: "Title",
@@ -52720,16 +55568,18 @@ var STRINGS = {
 		sanctumClaimed: "Sanctum Claimed",
 		banished: "Banished",
 		stalemate: "Stalemate",
-		restoringPillars: "Restoring shattered stone pillars for next round...",
+		winnerBanner: "{name} Wins Round",
+		restoringPillars: "Restoring shattered cover for next round...",
 		lanMatchComplete: "Wi-Fi LAN Match Complete",
 		duelComplete: "Duel Complete",
 		archmageVictorious: "Archmage Victorious",
 		defeated: "Defeated",
+		matchChampion: "{name} Claims the Sanctum",
 		perfectParries: "Perfect Parries",
 		stoneShattered: "Stone Shattered",
 		rematch: "Rematch",
 		touchLayoutTab: "Touch Layout",
-		cameraHudTab: "Camera & HUD",
+		cameraHudTab: "Camera & Device",
 		reset: "Reset",
 		save: "Save",
 		cancel: "Cancel",
@@ -52745,25 +55595,32 @@ var STRINGS = {
 		cameraSmoothing: "Cam Smoothing",
 		hudSize: "HUD Size",
 		invertY: "Invert Look Y-Axis",
+		hapticsLabel: "Haptic Feedback",
+		gyroLabel: "Gyroscope Aim",
+		gyroSensitivity: "Gyro Sensitivity",
+		graphicsLabel: "Graphics Quality",
 		languageLabel: "Language",
 		editorHint: "Drag any button to reposition · Tap to resize or fade · Saved automatically to device",
 		pxUnit: "px",
-		lanModalTitle: "Local Wi-Fi LAN Arena",
-		offlineWifiBadge: "Offline Wi-Fi UDP Discovery · No Internet Needed",
+		lanModalTitle: "Local Wi-Fi LAN Arena (Up to 4 Players)",
+		offlineWifiBadge: "Offline Wi-Fi UDP Discovery · Up to 4 Wizards · No Internet Needed",
 		localDeviceIp: "Your Wi-Fi IP",
 		scanningWifi: "Scanning local Wi-Fi (UDP 41234)...",
 		wizardTitle: "Wizard Name",
 		wizardPlaceholder: "Archmage",
+		matchModeLabel: "Match Mode",
+		arenaLabel: "Arena",
+		randomEventsToggle: "Random Events & Power-Up Relics",
 		hostLocalWifi: "Host Local Wi-Fi Arena",
-		hostLocalDesc: "Broadcasts IP & port over UDP so nearby players auto-discover you offline",
+		hostLocalDesc: "Broadcasts IP & port over UDP for up to 4 nearby players offline",
 		hostServerRoom: "Host New Sanctum",
-		hostServerDesc: "Creates a LAN room & broadcasts on local Wi-Fi",
+		hostServerDesc: "Creates a 4-player LAN room & broadcasts on local Wi-Fi",
 		discoveredHostsTitle: "Nearby Wi-Fi Arenas (UDP Auto-Discovery)",
 		refresh: "Refresh",
 		wizardsCount: "{p}/{max} Wizards · Round {r}",
 		full: "Full",
-		joinDuel: "Join Duel",
-		noUdpHostsApk: "No nearby Wi-Fi hosts detected yet. Make sure both phones are on the same Wi-Fi or Hotspot, then tap Host Local Wi-Fi Arena on one phone.",
+		joinDuel: "Join Arena",
+		noUdpHostsApk: "No nearby Wi-Fi hosts detected yet. Make sure all phones are on the same Wi-Fi or Hotspot, then tap Host Local Wi-Fi Arena on one phone.",
 		noUdpHostsWeb: "No open LAN rooms found yet. Tap Host New Sanctum or connect to a friend’s IP below.",
 		manualConnectToggle: "Manual IP : Port / Custom Server",
 		manualConnectHint: "If a router blocks UDP broadcasts, enter the host’s IP & port (e.g. 192.168.1.42:38420 or 192.168.1.42:3000) and optional room code.",
@@ -52788,7 +55645,7 @@ var STRINGS = {
 		deliveryForm: "Delivery Form",
 		arcaneAugment: "Arcane Augment",
 		inscribeGrimoire: "Inscribe Grimoire",
-		offlineBanner: "Offline Mode — Solo Duel & Local Wi-Fi LAN work without internet",
+		offlineBanner: "Offline Mode — Solo Duel & 4-Player Local Wi-Fi LAN work without internet",
 		installAndroidApp: "Install Android App",
 		installOnIos: "Install on iOS",
 		installOnAndroid: "Install on Android",
@@ -52797,12 +55654,13 @@ var STRINGS = {
 	ar: {
 		appTitleUpper: "الملاذ",
 		appTitleLower: "المُحطَّم",
-		subtitle: "قتال سحرة منظور أول · حجارة قابلة للتدمير · شبكة واي فاي محلية بدون إنترنت",
+		subtitle: "قتال 4 سحرة منظور أول · 3 ساحات قابلة للتدمير · واي فاي محلي بدون إنترنت",
 		enterDuel: "بدء المبارزة",
 		lanArena: "ساحة الواي فاي المحلية",
 		grimoireForge: "مصنع التعاويذ",
 		controls: "التحكم",
 		languageToggle: "English",
+		arenaSelectLabel: "اختر الساحة",
 		touchHint: "اسحب في أي مكان للتصويب · اضغط مطولاً على الإلقاء للشحن · خصص الأزرار من التحكم",
 		desktopHint: "WASD حركة · زر الفأرة الأيسر إلقاء · الأيمن/F صد · Shift انتقال · 1–3 تعاويذ · Q/E نسج · Esc إيقاف",
 		muteAudio: "كتم الصوت",
@@ -52812,26 +55670,45 @@ var STRINGS = {
 		roundLabel: "الجولة",
 		hpShort: "صحة",
 		mpShort: "طاقة",
+		shShort: "درع",
 		vitality: "الحيوية",
 		arcaneMana: "الطاقة السحرية",
+		arcaneShield: "الدرع",
 		ruinsShattered: "الحجارة المحطمة",
 		roomLabel: "غرفة",
 		rmbParry: "صد (أيمَن)",
 		shiftBlink: "انتقال (Shift)",
 		liveWeave: "نسج مباشر",
-		waitingForFriend: "بانتظار انضمام لاعب على نفس الواي فاي",
+		waitingForFriend: "بانتظار انضمام سحرة على نفس الواي فاي (حتى 4)",
 		roomCodeTag: "الغرفة",
 		hostAddressTag: "عنوان المضيف",
-		copyInvite: "نسخ رابط الدعوة",
+		copyInvite: "نسخ الدعوة",
 		copied: "تم النسخ!",
 		perfectParryBanner: "صد مثالي · تم عكس التعويذة",
 		clickToLock: "انقر على الساحة لقفل التصويب · يمكنك السحب أيضاً",
 		castLabel: "إلقاء",
 		parryLabel: "صد",
+		spectatingTitle: "وضع المشاهدة",
+		spectatingSub: "بانتظار انتهاء الجولة — ستعود للقتال في الجولة التالية",
+		teamSolar: "طليعة الشمس",
+		teamAstral: "ميثاق النجوم",
+		teamSolarShort: "الشمس",
+		teamAstralShort: "النجوم",
+		modeFfa: "الكل ضد الكل",
+		modeTeams: "2 ضد 2",
+		modeFfaFull: "الكل ضد الكل (حتى 4)",
+		modeTeamsFull: "فرق 2 ضد 2",
+		swapTeam: "تبديل الفريق",
+		startMatchBtn: "بدء / إعادة",
+		eventsLabel: "الأحداث والآثار",
+		eventsOn: "الأحداث: مفعلة",
+		eventsOff: "الأحداث: متوقفة",
+		aliveTag: "حي",
+		outTag: "خارج",
 		sanctumPaused: "إيقاف مؤقت",
-		pauseSubtitle: "خصص أزرار اللمس أو حساسية الكاميرا أو اللغة أو أعد صياغة التعاويذ.",
+		pauseSubtitle: "خصص أزرار اللمس والكاميرا والجيروسكوب والرسوميات واللغة أو أعد صياغة التعاويذ.",
 		resumeDuel: "استئناف المبارزة",
-		customizeControls: "تخصيص التحكم والكاميرا",
+		customizeControls: "التحكم والجيروسكوب والرسوميات",
 		touchOn: "اللمس: مفعل",
 		touchOff: "اللمس: متوقف",
 		titleShort: "الرئيسية",
@@ -52840,16 +55717,18 @@ var STRINGS = {
 		sanctumClaimed: "انتصار في الجولة",
 		banished: "تم نفيك",
 		stalemate: "تعادل",
-		restoringPillars: "جاري ترميم الأعمدة الحجرية للجولة التالية...",
+		winnerBanner: "فوز {name} بالجولة",
+		restoringPillars: "جاري ترميم الحجارة والتحصينات للجولة التالية...",
 		lanMatchComplete: "انتهت مبارزة الواي فاي",
 		duelComplete: "انتهت المبارزة",
 		archmageVictorious: "انتصار الساحر الأعظم",
 		defeated: "هزيمة",
+		matchChampion: "{name} يسيطر على الملاذ",
 		perfectParries: "الصد المثالي",
 		stoneShattered: "الحجارة المحطمة",
 		rematch: "إعادة المباراة",
 		touchLayoutTab: "تخطيط اللمس",
-		cameraHudTab: "الكاميرا والواجهة",
+		cameraHudTab: "الكاميرا والجهاز",
 		reset: "إعادة ضبط",
 		save: "حفظ",
 		cancel: "إلغاء",
@@ -52865,25 +55744,32 @@ var STRINGS = {
 		cameraSmoothing: "نعومة الكاميرا",
 		hudSize: "حجم الواجهة",
 		invertY: "عكس المحور الرأسي",
+		hapticsLabel: "الاهتزاز اللمسي",
+		gyroLabel: "تصويب الجيروسكوب",
+		gyroSensitivity: "حساسية الجيروسكوب",
+		graphicsLabel: "جودة الرسوميات",
 		languageLabel: "اللغة",
 		editorHint: "اسحب أي زر لتغيير مكانه · اضغط عليه لتغيير الحجم أو الشفافية · يتم الحفظ تلقائياً",
 		pxUnit: "بكسل",
-		lanModalTitle: "ساحة الواي فاي المحلية (LAN)",
-		offlineWifiBadge: "اكتشاف تلقائي عبر UDP · يعمل بدون إنترنت تماماً",
+		lanModalTitle: "ساحة الواي فاي المحلية (حتى 4 لاعبين)",
+		offlineWifiBadge: "اكتشاف تلقائي عبر UDP · حتى 4 سحرة · بدون إنترنت",
 		localDeviceIp: "عنوان جهازك",
 		scanningWifi: "جاري البحث عن لاعبين على نفس الشبكة (UDP 41234)...",
 		wizardTitle: "اسم الساحر",
 		wizardPlaceholder: "الساحر الأعظم",
+		matchModeLabel: "نمط اللعب",
+		arenaLabel: "الساحة",
+		randomEventsToggle: "الأحداث العشوائية وآثار القوة",
 		hostLocalWifi: "استضافة ساحة واي فاي محلية",
-		hostLocalDesc: "يبث عنوان IP والمنفذ عبر UDP ليجدك اللاعبون تلقائياً بدون إنترنت",
+		hostLocalDesc: "يبث عنوان IP والمنفذ عبر UDP ليجدك حتى 4 لاعبين تلقائياً بدون إنترنت",
 		hostServerRoom: "إنشاء ساحة محلية جديدة",
-		hostServerDesc: "ينشئ غرفة ويبثها عبر الشبكة المحلية",
+		hostServerDesc: "ينشئ غرفة لـ 4 لاعبين ويبثها عبر الشبكة المحلية",
 		discoveredHostsTitle: "الساحات القريبة على الشبكة (اكتشاف UDP)",
 		refresh: "تحديث",
 		wizardsCount: "{p}/{max} سحرة · الجولة {r}",
 		full: "ممتلئة",
-		joinDuel: "انضمام للمبارزة",
-		noUdpHostsApk: "لم يتم العثور على ساحات قريبة بعد. تأكد من اتصال الهاتفين بنفس شبكة الواي فاي أو نقطة الاتصال، ثم اضغط على استضافة ساحة واي فاي محلية على أحد الهاتفين.",
+		joinDuel: "انضمام للساحة",
+		noUdpHostsApk: "لم يتم العثور على ساحات قريبة بعد. تأكد من اتصال جميع الهواتف بنفس شبكة الواي فاي أو نقطة الاتصال، ثم اضغط استضافة ساحة واي فاي محلية على أحد الهواتف.",
 		noUdpHostsWeb: "لا توجد غرف مفتوحة حالياً. اضغط إنشاء ساحة جديدة أو اتصل بعنوان IP المضيف بالأسفل.",
 		manualConnectToggle: "اتصال يدوي عبر IP والمنفذ",
 		manualConnectHint: "إذا حظر الراوتر بث UDP، أدخل عنوان IP والمنفذ للمضيف (مثال: 192.168.1.42:38420 أو 192.168.1.42:3000).",
@@ -52908,7 +55794,7 @@ var STRINGS = {
 		deliveryForm: "شكل الإطلاق",
 		arcaneAugment: "التعزيز السحري",
 		inscribeGrimoire: "حفظ كتاب التعاويذ",
-		offlineBanner: "وضع بدون إنترنت — المبارزة الفردية وساحة الواي فاي المحلية تعملان بدون إنترنت",
+		offlineBanner: "وضع بدون إنترنت — المبارزة الفردية وساحة 4 لاعبين على الواي فاي تعملان بدون إنترنت",
 		installAndroidApp: "تثبيت تطبيق أندرويد",
 		installOnIos: "تثبيت على آيفون",
 		installOnAndroid: "تثبيت على أندرويد",
@@ -52940,13 +55826,15 @@ var RUNE_LABELS_I18N = {
 		ignis: "Ignis",
 		glacies: "Glacies",
 		fulgur: "Fulgur",
-		terra: "Terra"
+		terra: "Terra",
+		umbra: "Umbra"
 	},
 	ar: {
 		ignis: "النار",
 		glacies: "الجليد",
 		fulgur: "البرق",
-		terra: "الأرض"
+		terra: "الأرض",
+		umbra: "الفراغ"
 	}
 };
 var SHAPE_I18N = {
@@ -52962,6 +55850,10 @@ var SHAPE_I18N = {
 		mortar: {
 			label: "Siege Mortar",
 			desc: "Arcing artillery that shatters stone cover."
+		},
+		nova: {
+			label: "Arcane Nova",
+			desc: "360° shockwave ring blasting nearby wizards."
 		}
 	},
 	ar: {
@@ -52976,6 +55868,10 @@ var SHAPE_I18N = {
 		mortar: {
 			label: "قذيفة حصار",
 			desc: "قذيفة مقوسة تدمر الحجارة والتحصينات."
+		},
+		nova: {
+			label: "موجة نوفا",
+			desc: "موجة صدمة دائرية تدمر القريبين حولك."
 		}
 	}
 };
@@ -52987,11 +55883,11 @@ var AUGMENT_I18N = {
 		},
 		swiftcast: {
 			label: "Swiftcast",
-			desc: "-28% cooldown & -18% mana cost."
+			desc: "-26% cooldown & +22% projectile speed."
 		},
 		siege: {
 			label: "Breaker",
-			desc: "+65% damage against stone pillars & walls."
+			desc: "+85% damage against stone pillars & walls."
 		}
 	},
 	ar: {
@@ -53001,53 +55897,142 @@ var AUGMENT_I18N = {
 		},
 		swiftcast: {
 			label: "إلقاء سريع",
-			desc: "-28% وقت تهدئة و -18% تكلفة طاقة."
+			desc: "-26% وقت تهدئة و +22% سرعة."
 		},
 		siege: {
 			label: "محطّم الحجارة",
-			desc: "+65% ضرر ضد الأعمدة والجدران الحجرية."
+			desc: "+85% ضرر ضد الأعمدة والجدران الحجرية."
 		}
 	}
 };
-// src/game/lanDiscovery.ts
-var LanArenaNative = registerPlugin("LanArena");
-function supportsNativeOfflineLan() {
-	try {
-		return Capacitor.isNativePlatform() && Capacitor.isPluginAvailable("LanArena");
-	} catch {
-		return false;
-	}
-}
-async function startNativeLanHost(hostName, roomCode) {
-	return LanArenaNative.startHosting({
-		hostName: hostName.trim() || "Archmage",
-		roomCode: roomCode?.trim() || "",
-		port: 38420
-	});
-}
-async function stopNativeLanHost() {
-	if (!supportsNativeOfflineLan()) return;
-	try {
-		await LanArenaNative.stopHosting();
-	} catch {}
-}
-async function startNativeUdpDiscovery(onUpdate) {
-	const handle = await LanArenaNative.addListener("hostsUpdated", onUpdate);
-	return {
-		snapshot: await LanArenaNative.startDiscovery(),
-		stop: async () => {
-			try {
-				await handle.remove();
-			} catch {}
-			try {
-				await LanArenaNative.stopDiscovery();
-			} catch {}
+var ARENA_I18N = {
+	en: {
+		sanctum: {
+			name: "Sky Sanctum",
+			trait: "Balanced floating marble temple"
+		},
+		foundry: {
+			name: "Obsidian Foundry",
+			trait: "Volcanic forge bridges & heavy battlements"
+		},
+		glacier: {
+			name: "Glacier Spire",
+			trait: "Elevated frost ridges & crystalline pillars"
 		}
-	};
-}
-async function refreshNativeUdpDiscovery() {
-	return LanArenaNative.getDiscoveredHosts();
-}
+	},
+	ar: {
+		sanctum: {
+			name: "الملاذ السماوي",
+			trait: "معبد رخامي طائر متوازن"
+		},
+		foundry: {
+			name: "مسبك الأوبسيديان",
+			trait: "جسور بركانية وحصون حجرية ثقيلة"
+		},
+		glacier: {
+			name: "برج الجليد",
+			trait: "مرتفعات ثلجية وأعمدة بلورية"
+		}
+	}
+};
+var POWERUP_I18N = {
+	en: {
+		overdrive: {
+			name: "Overdrive Crystal",
+			desc: "+35% Spell Damage"
+		},
+		aegis: {
+			name: "Aegis Core",
+			desc: "+40 Shield & +25 HP"
+		},
+		aether: {
+			name: "Aether Font",
+			desc: "2.5x Mana & Haste"
+		},
+		zephyr: {
+			name: "Zephyr Sigil",
+			desc: "+35% Speed & Jump"
+		}
+	},
+	ar: {
+		overdrive: {
+			name: "بلورة الاندفاع",
+			desc: "+35% ضرر التعاويذ"
+		},
+		aegis: {
+			name: "نواة الإيجيس",
+			desc: "+40 درع و +25 صحة"
+		},
+		aether: {
+			name: "ينبوع الأثير",
+			desc: "طاقة سريعة وتهدئة أسرع"
+		},
+		zephyr: {
+			name: "ختم النسيم",
+			desc: "+35% سرعة وقفز أعلى"
+		}
+	}
+};
+var EVENT_I18N = {
+	en: {
+		low_gravity: {
+			name: "Low-Gravity Rift",
+			desc: "Soaring arcane leaps & floating arcs"
+		},
+		meteor_storm: {
+			name: "Arcane Meteor Storm",
+			desc: "Dodge crimson impact rings from the sky!"
+		},
+		mana_overcharge: {
+			name: "Mana Overcharge",
+			desc: "2.2x Mana regen & rapid spellweaving"
+		},
+		sanctum_quake: {
+			name: "Sanctum Quake",
+			desc: "Tremors crack cover & spawn bonus relics!"
+		}
+	},
+	ar: {
+		low_gravity: {
+			name: "صدع انعدام الجاذبية",
+			desc: "قفزات سحرية شاهقة وقذائف طائرة"
+		},
+		meteor_storm: {
+			name: "عاصفة النيازك السحرية",
+			desc: "تجنب حلقات السقوط الحمراء من السماء!"
+		},
+		mana_overcharge: {
+			name: "شحن الطاقة الفائق",
+			desc: "تجدد طاقة مضاعف وإلقاء أسرع"
+		},
+		sanctum_quake: {
+			name: "زلزال الملاذ",
+			desc: "هزات تشقق الحجارة وتستدعي آثار القوة!"
+		}
+	}
+};
+var GRAPHICS_I18N = {
+	en: {
+		low: "Low (Max FPS)",
+		medium: "Medium",
+		high: "High"
+	},
+	ar: {
+		low: "منخفضة (أعلى أداء)",
+		medium: "متوسطة",
+		high: "عالية"
+	}
+};
+var LAN_MODE_I18N = {
+	en: {
+		ffa: "FFA (4P)",
+		teams: "2v2 Teams"
+	},
+	ar: {
+		ffa: "الكل ضد الكل",
+		teams: "فرق 2 ضد 2"
+	}
+};
 // node_modules/lucide-react/dist/esm/shared/src/utils.js
 /**
 * @license lucide-react v0.546.0 - ISC
@@ -53120,6 +56105,30 @@ var createLucideIcon = (iconName, iconNode) => {
 	Component.displayName = toPascalCase(iconName);
 	return Component;
 };
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
+var ArrowLeftRight = createLucideIcon("arrow-left-right", [
+	["path", {
+		d: "M8 3 4 7l4 4",
+		key: "9rb6wj"
+	}],
+	["path", {
+		d: "M4 7h16",
+		key: "6tx8e3"
+	}],
+	["path", {
+		d: "m16 21 4-4-4-4",
+		key: "siv7j2"
+	}],
+	["path", {
+		d: "M20 17H4",
+		key: "h6l3hr"
+	}]
+]);
 /**
 * @license lucide-react v0.546.0 - ISC
 *
@@ -53201,6 +56210,21 @@ var Download = createLucideIcon("download", [
 		key: "brsn70"
 	}]
 ]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
+var Eye = createLucideIcon("eye", [["path", {
+	d: "M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0",
+	key: "1nclc0"
+}], ["circle", {
+	cx: "12",
+	cy: "12",
+	r: "3",
+	key: "1v7zrd"
+}]]);
 /**
 * @license lucide-react v0.546.0 - ISC
 *
@@ -53836,6 +56860,26 @@ var RuneIcon = ({ rune, size = 18, className = "" }) => {
 			fillOpacity: "0.24"
 		})
 	});
+	if (rune === "umbra") return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("svg", {
+		width: size,
+		height: size,
+		viewBox: "0 0 24 24",
+		fill: "none",
+		className,
+		"aria-hidden": "true",
+		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", {
+			d: "M15.8 4.2A8.2 8.2 0 1 0 19.6 15.8A6.6 6.6 0 1 1 15.8 4.2Z",
+			stroke: color,
+			strokeWidth: "1.8",
+			fill: color,
+			fillOpacity: "0.22"
+		}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", {
+			cx: "15",
+			cy: "11",
+			r: "2.2",
+			fill: color
+		})]
+	});
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("svg", {
 		width: size,
 		height: size,
@@ -54326,14 +57370,37 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, lang, editMode = false, se
 	});
 };
 // src/components/GameHud.tsx
-var GameHud = ({ hud, grimoire, controlsSettings, lang, localHostAddress = null, layoutEditorOpen, muted, touchEnabled, onToggleLanguage, onToggleMute, onToggleTouch, onOpenLayoutEditor, onPause, onResume, onRematch, onReturnTitle, onOpenForge, onSelectSlot, onCycleWeave, onTouchMove, onTouchLook, onCastStart, onCastRelease, onWard, onBlink, onJump }) => {
+var GameHud = ({ hud, grimoire, controlsSettings, lang, localHostAddress = null, layoutEditorOpen, muted, touchEnabled, onToggleLanguage, onToggleMute, onToggleTouch, onOpenLayoutEditor, onPause, onResume, onRematch, onReturnTitle, onOpenForge, onUpdateLanConfig, onSwapLanTeam, onSelectSlot, onCycleWeave, onTouchMove, onTouchLook, onCastStart, onCastRelease, onWard, onBlink, onJump }) => {
 	const t = STRINGS[lang];
 	const runeLabels = RUNE_LABELS_I18N[lang];
+	const arenaLabels = ARENA_I18N[lang];
+	const eventLabels = EVENT_I18N[lang];
+	const powerupLabels = POWERUP_I18N[lang];
 	const activeSpell = computeSpell(grimoire[hud.activeSlot]);
 	const [copiedInvite, setCopiedInvite] = (0, import_react.useState)(false);
 	const hpPct = Math.max(0, Math.min(100, hud.hp / hud.maxHp * 100));
+	const shieldPct = Math.max(0, Math.min(100, hud.shield / Math.max(1, hud.maxShield) * 100));
 	const manaPct = Math.max(0, Math.min(100, hud.mana / hud.maxMana * 100));
 	const hudScale = controlsSettings.hudScale;
+	const isMultiFfa = hud.mode === "lan" && hud.lanMode === "ffa" && hud.roster.length > 2;
+	const isTeams = hud.mode === "lan" && hud.lanMode === "teams";
+	const isSpectating = hud.mode === "lan" && !hud.selfAlive && hud.phase === "playing";
+	const activeBuffList = [];
+	if (hud.buffs.overdrive > .1) activeBuffList.push({
+		key: "overdrive",
+		secs: hud.buffs.overdrive,
+		color: "#f97316"
+	});
+	if (hud.buffs.aether > .1) activeBuffList.push({
+		key: "aether",
+		secs: hud.buffs.aether,
+		color: "#c084fc"
+	});
+	if (hud.buffs.zephyr > .1) activeBuffList.push({
+		key: "zephyr",
+		secs: hud.buffs.zephyr,
+		color: "#34d399"
+	});
 	const handleCopyInvite = () => {
 		if (!hud.roomCode) return;
 		const text = localHostAddress ? `${localHostAddress} (${hud.roomCode})` : `${window.location.origin}/?room=${hud.roomCode}`;
@@ -54362,7 +57429,7 @@ var GameHud = ({ hud, grimoire, controlsSettings, lang, localHostAddress = null,
 				className: "pointer-events-none fixed inset-0 border-[4px] border-[#38bdf8]/60",
 				style: { boxShadow: "inset 0 0 55px rgba(56, 189, 248, 0.28)" }
 			}),
-			touchEnabled && hud.phase === "playing" && !layoutEditorOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AndroidTouchOverlay, {
+			touchEnabled && hud.phase === "playing" && !isSpectating && !layoutEditorOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AndroidTouchOverlay, {
 				hud,
 				grimoire,
 				settings: controlsSettings,
@@ -54381,20 +57448,20 @@ var GameHud = ({ hud, grimoire, controlsSettings, lang, localHostAddress = null,
 				dir: "ltr",
 				className: "relative z-30 flex items-start justify-between p-2.5 sm:p-4",
 				children: [
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "flex flex-col gap-1",
 						style: {
 							transform: `scale(${hudScale})`,
 							transformOrigin: "top left"
 						},
-						children: touchEnabled ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						children: [touchEnabled ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "flex w-36 flex-col gap-1 rounded border border-[#d4a459]/35 bg-[#120e1c]/82 px-2 py-1.5 shadow-md",
 							children: [
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 									className: "flex items-center gap-1.5",
 									children: [
 										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: "w-7 text-[9px] font-bold tracking-wider text-[#f3c6cc] uppercase",
+											className: "w-6 text-[9px] font-bold tracking-wider text-[#f3c6cc] uppercase",
 											children: t.hpShort
 										}),
 										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
@@ -54410,11 +57477,31 @@ var GameHud = ({ hud, grimoire, controlsSettings, lang, localHostAddress = null,
 										})
 									]
 								}),
+								hud.shield > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center gap-1.5",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "w-6 text-[9px] font-bold tracking-wider text-[#a5f3fc] uppercase",
+											children: t.shShort
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+											className: "h-1.5 flex-1 overflow-hidden rounded-sm bg-[#0f2938]",
+											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+												className: "h-full bg-[#22d3ee] transition-[width] duration-100",
+												style: { width: `${shieldPct}%` }
+											})
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "font-mono-num w-6 text-right text-[10px] font-bold text-[#67e8f9]",
+											children: hud.shield
+										})
+									]
+								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 									className: "flex items-center gap-1.5",
 									children: [
 										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: "w-7 text-[9px] font-bold tracking-wider text-[#bae6fd] uppercase",
+											className: "w-6 text-[9px] font-bold tracking-wider text-[#bae6fd] uppercase",
 											children: t.mpShort
 										}),
 										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
@@ -54459,6 +57546,10 @@ var GameHud = ({ hud, grimoire, controlsSettings, lang, localHostAddress = null,
 										hud.roomCode
 									]
 								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "rounded bg-[#1a2e45] px-1.5 py-0.5 text-[10px] font-bold text-[#e2d6c5]",
+									children: arenaLabels[hud.arenaId].name
+								}),
 								hud.pingMs > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 									className: "font-mono-num text-[10px] text-[#7dd3fc]/80",
 									children: [hud.pingMs, "ms"]
@@ -54477,46 +57568,147 @@ var GameHud = ({ hud, grimoire, controlsSettings, lang, localHostAddress = null,
 									hud.totalBlocks
 								]
 							})]
-						})] })
+						})] }), activeBuffList.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "mt-0.5 flex flex-wrap gap-1",
+							children: activeBuffList.map((b) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-1 rounded border bg-[#120e1c]/90 px-2 py-0.5 text-[10px] font-bold text-white",
+								style: { borderColor: b.color },
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Zap, {
+										size: 10,
+										style: { color: b.color }
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: powerupLabels[b.key].name }),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "font-mono-num",
+										style: { color: b.color },
+										children: [Math.ceil(b.secs), "s"]
+									})
+								]
+							}, b.key))
+						})]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						style: {
 							transform: `scale(${hudScale})`,
 							transformOrigin: "top center"
 						},
-						className: `flex items-center rounded border border-[#d4a459]/40 bg-[#120e1c]/86 shadow-lg ${touchEnabled ? "gap-2 px-2.5 py-1" : "gap-3 px-4 py-1.5"}`,
-						children: [
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-center gap-1.5",
+						className: "flex flex-col items-center gap-1.5",
+						children: [isTeams ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: `flex items-center rounded border border-[#d4a459]/45 bg-[#120e1c]/88 shadow-lg ${touchEnabled ? "gap-2 px-2.5 py-1" : "gap-3 px-4 py-1.5"}`,
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center gap-1.5",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "font-display text-[11px] font-bold tracking-wider text-[#f59e0b] uppercase",
+										children: t.teamSolarShort
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "font-mono-num text-base font-bold text-[#fde68a]",
+										children: hud.teamRounds[0]
+									})]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex flex-col items-center border-x border-[#d4a459]/25 px-2.5",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "text-[8px] font-semibold tracking-[0.14em] text-[#b4a490] uppercase",
+										children: [
+											t.roundShort,
+											hud.roundNumber,
+											" · ",
+											t.modeTeams
+										]
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "font-mono-num text-[10px] font-bold text-white",
+										children: [
+											hud.roster.filter((r) => r.team === 0 && r.alive).length,
+											"v",
+											hud.roster.filter((r) => r.team === 1 && r.alive).length
+										]
+									})]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center gap-1.5",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "font-mono-num text-base font-bold text-[#7dd3fc]",
+										children: hud.teamRounds[1]
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "font-display text-[11px] font-bold tracking-wider text-[#38bdf8] uppercase",
+										children: t.teamAstralShort
+									})]
+								})
+							]
+						}) : isMultiFfa ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center gap-1.5 rounded border border-[#d4a459]/40 bg-[#120e1c]/88 px-2.5 py-1 shadow-lg",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+								className: "font-mono-num border-r border-[#d4a459]/25 pr-2 text-[10px] font-bold text-[#f5c778]",
+								children: [t.roundShort, hud.roundNumber]
+							}), hud.roster.map((entry) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: `flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] ${entry.alive ? entry.isSelf ? "bg-[#2a2042] text-white" : "bg-[#1a1526] text-[#e2d6c5]" : "bg-[#120e1c] text-[#6d625a] line-through"}`,
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: "font-display text-[11px] font-bold tracking-wider text-[#f7e7c8] uppercase",
-									children: t.you
+									className: "max-w-[54px] truncate font-bold",
+									children: entry.isSelf ? t.you : entry.name
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: `font-mono-num font-bold text-[#f5c778] ${touchEnabled ? "text-sm" : "text-lg"}`,
-									children: hud.playerRounds
+									className: "font-mono-num font-bold text-[#f5c778]",
+									children: entry.roundsWon
 								})]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: `flex flex-col items-center border-x border-[#d4a459]/25 ${touchEnabled ? "px-2" : "px-3"}`,
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-									className: "text-[8px] font-semibold tracking-[0.14em] text-[#b4a490] uppercase",
-									children: [t.roundShort, hud.roundNumber]
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: "font-mono-num text-[11px] font-bold text-white",
-									children: hud.mode === "solo" ? formatTimer(hud.roundTimer) : `BO${hud.roundsToWin * 2 - 1}`
-								})]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-center gap-1.5",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: `font-mono-num font-bold text-[#fb7185] ${touchEnabled ? "text-sm" : "text-lg"}`,
-									children: hud.rivalRounds
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: `truncate font-display text-[11px] font-bold tracking-wider text-[#f3d1d8] uppercase ${touchEnabled ? "max-w-[70px]" : "max-w-[110px]"}`,
-									children: hud.rivalName
-								})]
-							})
-						]
+							}, entry.id))]
+						}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: `flex items-center rounded border border-[#d4a459]/40 bg-[#120e1c]/86 shadow-lg ${touchEnabled ? "gap-2 px-2.5 py-1" : "gap-3 px-4 py-1.5"}`,
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center gap-1.5",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "font-display text-[11px] font-bold tracking-wider text-[#f7e7c8] uppercase",
+										children: t.you
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: `font-mono-num font-bold text-[#f5c778] ${touchEnabled ? "text-sm" : "text-lg"}`,
+										children: hud.playerRounds
+									})]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: `flex flex-col items-center border-x border-[#d4a459]/25 ${touchEnabled ? "px-2" : "px-3"}`,
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "text-[8px] font-semibold tracking-[0.14em] text-[#b4a490] uppercase",
+										children: [t.roundShort, hud.roundNumber]
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "font-mono-num text-[11px] font-bold text-white",
+										children: hud.mode === "solo" ? formatTimer(hud.roundTimer) : `BO${hud.roundsToWin * 2 - 1}`
+									})]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center gap-1.5",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: `font-mono-num font-bold text-[#fb7185] ${touchEnabled ? "text-sm" : "text-lg"}`,
+										children: hud.rivalRounds
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: `truncate font-display text-[11px] font-bold tracking-wider text-[#f3d1d8] uppercase ${touchEnabled ? "max-w-[70px]" : "max-w-[110px]"}`,
+										children: hud.rivalName
+									})]
+								})
+							]
+						}), hud.activeEvent && hud.phase === "playing" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex min-w-[200px] flex-col overflow-hidden rounded border border-[#f59e0b]/70 bg-[#24140d]/92 px-3 py-1 text-center shadow-lg",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center justify-center gap-1.5 text-[10px] font-bold tracking-wider text-[#fde68a] uppercase",
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Flame, {
+										size: 11,
+										className: "text-[#f97316]"
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: eventLabels[hud.activeEvent.kind].name }),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "font-mono-num text-[#fdba74]",
+										children: [Math.ceil(hud.activeEvent.remaining), "s"]
+									})
+								]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "mt-1 h-1 w-full overflow-hidden rounded-full bg-black/40",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "h-full bg-[#f59e0b] transition-[width] duration-150",
+									style: { width: `${Math.max(0, Math.min(100, hud.activeEvent.remaining / Math.max(1, hud.activeEvent.duration) * 100))}%` }
+								})
+							})]
+						})]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "pointer-events-auto flex items-center gap-1.5",
@@ -54525,6 +57717,16 @@ var GameHud = ({ hud, grimoire, controlsSettings, lang, localHostAddress = null,
 							transformOrigin: "top right"
 						},
 						children: [
+							isTeams && hud.phase === "playing" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: onSwapLanTeam,
+								title: t.swapTeam,
+								className: `flex items-center justify-center gap-1 rounded border border-[#38bdf8]/40 bg-[#102235]/88 px-2 text-[10px] font-bold text-[#bae6fd] hover:text-white ${touchEnabled ? "h-8" : "h-9"}`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowLeftRight, { size: 13 }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "hidden sm:inline",
+									children: t.swapTeam
+								})]
+							}),
 							!touchEnabled && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 								type: "button",
 								onClick: onToggleTouch,
@@ -54580,6 +57782,16 @@ var GameHud = ({ hud, grimoire, controlsSettings, lang, localHostAddress = null,
 					})
 				]
 			}),
+			!layoutEditorOpen && isSpectating && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "pointer-events-none fixed bottom-6 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center rounded border border-[#38bdf8]/55 bg-[#0f1829]/92 px-5 py-2.5 text-center shadow-xl",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "flex items-center gap-2 font-display text-xs font-bold tracking-[0.16em] text-[#7dd3fc] uppercase",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Eye, { size: 14 }), t.spectatingTitle]
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+					className: "mt-0.5 text-[11px] text-[#bfd0e0]",
+					children: t.spectatingSub
+				})]
+			}),
 			!layoutEditorOpen && hud.feed.length > 0 && hud.phase === "playing" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 				className: `pointer-events-none fixed right-3 z-25 flex flex-col items-end gap-1 ${touchEnabled ? "top-12" : "top-16 right-4"}`,
 				children: hud.feed.slice(touchEnabled ? -2 : -3).map((item) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
@@ -54588,7 +57800,7 @@ var GameHud = ({ hud, grimoire, controlsSettings, lang, localHostAddress = null,
 					children: item.text
 				}, item.id))
 			}),
-			!layoutEditorOpen && hud.phase === "playing" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			!layoutEditorOpen && hud.phase === "playing" && !isSpectating && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: "pointer-events-none fixed top-1/2 left-1/2 z-25 -translate-x-1/2 -translate-y-1/2",
 				children: [
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("svg", {
@@ -54666,7 +57878,7 @@ var GameHud = ({ hud, grimoire, controlsSettings, lang, localHostAddress = null,
 					})
 				]
 			}),
-			!layoutEditorOpen && !touchEnabled && hud.phase === "playing" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			!layoutEditorOpen && !touchEnabled && hud.phase === "playing" && !isSpectating && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				dir: "ltr",
 				className: "fixed right-0 bottom-0 left-0 z-30 flex flex-wrap items-end justify-between gap-3 p-3 sm:p-4",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -54678,26 +57890,40 @@ var GameHud = ({ hud, grimoire, controlsSettings, lang, localHostAddress = null,
 					children: [
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "w-44 sm:w-52",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "mb-0.5 flex items-center justify-between text-[10px] font-semibold tracking-wider uppercase",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: "text-[#f3c6cc]",
-									children: t.vitality
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-									className: "font-mono-num text-white",
-									children: [
-										hud.hp,
-										"/",
-										hud.maxHp
-									]
-								})]
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-								className: "h-2.5 overflow-hidden rounded-sm bg-[#291724]",
-								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-									className: "h-full bg-[#e11d48] transition-[width] duration-100",
-									style: { width: `${hpPct}%` }
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "mb-0.5 flex items-center justify-between text-[10px] font-semibold tracking-wider uppercase",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-[#f3c6cc]",
+										children: t.vitality
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "font-mono-num text-white",
+										children: [
+											hud.hp,
+											"/",
+											hud.maxHp,
+											hud.shield > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+												className: "ml-1.5 text-[#67e8f9]",
+												children: ["+", hud.shield]
+											})
+										]
+									})]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "h-2.5 overflow-hidden rounded-sm bg-[#291724]",
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+										className: "h-full bg-[#e11d48] transition-[width] duration-100",
+										style: { width: `${hpPct}%` }
+									})
+								}),
+								hud.shield > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "mt-1 h-1.5 overflow-hidden rounded-sm bg-[#0f2938]",
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+										className: "h-full bg-[#22d3ee] transition-[width] duration-100",
+										style: { width: `${shieldPct}%` }
+									})
 								})
-							})]
+							]
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "w-44 sm:w-52",
@@ -54836,7 +58062,7 @@ var GameHud = ({ hud, grimoire, controlsSettings, lang, localHostAddress = null,
 			hud.phase === "paused" && !layoutEditorOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 				className: "pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-[#090710]/82 p-4",
 				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "w-full max-w-sm rounded-lg border border-[#d4a459]/45 bg-[#141020] p-6 text-center shadow-2xl",
+					className: "max-h-[92vh] w-full max-w-sm overflow-y-auto rounded-lg border border-[#d4a459]/45 bg-[#141020] p-5 text-center shadow-2xl",
 					children: [
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
 							className: "font-display text-2xl font-bold tracking-[0.14em] text-[#f7e7c8] uppercase",
@@ -54846,8 +58072,53 @@ var GameHud = ({ hud, grimoire, controlsSettings, lang, localHostAddress = null,
 							className: "mt-1 text-xs text-[#b4a490]",
 							children: t.pauseSubtitle
 						}),
+						hud.mode === "lan" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "mt-4 flex flex-col gap-2 rounded border border-[#38bdf8]/30 bg-[#10192b] p-3 text-start",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center justify-between text-[11px] font-bold text-[#7dd3fc]",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "flex items-center gap-1.5",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wifi, { size: 12 }),
+										t.roomLabel,
+										" ",
+										hud.roomCode,
+										" (",
+										hud.roster.length,
+										"/4)"
+									]
+								}), hud.lanMode === "teams" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: onSwapLanTeam,
+									className: "rounded border border-[#38bdf8]/50 bg-[#17304d] px-2 py-0.5 text-[10px] text-white",
+									children: t.swapTeam
+								})]
+							}), hud.isHost && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "grid grid-cols-3 gap-1",
+								children: ARENA_ORDER.map((id) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => onUpdateLanConfig({ arenaId: id }),
+									className: `rounded border px-1.5 py-1 text-[10px] font-bold ${hud.arenaId === id ? "bg-[#261d3b] text-white" : "border-white/10 bg-[#141020] text-[#b4a490]"}`,
+									style: { borderColor: hud.arenaId === id ? ARENA_THEMES[id].accentHex : void 0 },
+									children: arenaLabels[id].name
+								}, id))
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "grid grid-cols-2 gap-1.5",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => onUpdateLanConfig({ lanMode: hud.lanMode === "ffa" ? "teams" : "ffa" }),
+									className: "rounded border border-white/15 bg-[#1b152a] py-1 text-[10px] font-bold text-[#f3e3c6]",
+									children: hud.lanMode === "ffa" ? t.modeFfaFull : t.modeTeamsFull
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => onUpdateLanConfig({ eventsEnabled: !hud.eventsEnabled }),
+									className: "rounded border border-white/15 bg-[#1b152a] py-1 text-[10px] font-bold text-[#fde68a]",
+									children: hud.eventsEnabled ? t.eventsOn : t.eventsOff
+								})]
+							})] })]
+						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "mt-5 flex flex-col gap-2.5",
+							className: "mt-4 flex flex-col gap-2.5",
 							children: [
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 									type: "button",
@@ -54915,19 +58186,11 @@ var GameHud = ({ hud, grimoire, controlsSettings, lang, localHostAddress = null,
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 							className: `mt-1 font-display text-3xl font-bold tracking-[0.12em] uppercase ${hud.roundWinner === "player" ? "text-[#f5c778]" : "text-[#fb7185]"}`,
-							children: hud.roundWinner === "player" ? t.sanctumClaimed : hud.roundWinner === "rival" ? t.banished : t.stalemate
+							children: hud.roundWinnerLabel ? t.winnerBanner.replace("{name}", hud.roundWinnerLabel) : hud.roundWinner === "player" ? t.sanctumClaimed : hud.roundWinner === "rival" ? t.banished : t.stalemate
 						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 							className: "font-mono-num mt-2 text-sm text-[#dfd2c0]",
-							children: [
-								t.you,
-								" ",
-								hud.playerRounds,
-								" — ",
-								hud.rivalRounds,
-								" ",
-								hud.rivalName
-							]
+							children: isTeams ? `${t.teamSolarShort} ${hud.teamRounds[0]} — ${hud.teamRounds[1]} ${t.teamAstralShort}` : `${t.you} ${hud.playerRounds} — ${hud.rivalRounds} ${hud.rivalName}`
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 							className: "mt-2 text-[11px] text-[#a59684]",
@@ -54947,15 +58210,11 @@ var GameHud = ({ hud, grimoire, controlsSettings, lang, localHostAddress = null,
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
 							className: `mt-2 font-display text-3xl font-extrabold tracking-[0.12em] uppercase ${hud.matchWinner === "player" ? "text-[#f7cf86]" : "text-[#fb7185]"}`,
-							children: hud.matchWinner === "player" ? t.archmageVictorious : t.defeated
+							children: hud.matchWinnerLabel && hud.mode === "lan" ? t.matchChampion.replace("{name}", hud.matchWinnerLabel) : hud.matchWinner === "player" ? t.archmageVictorious : t.defeated
 						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 							className: "font-mono-num mt-3 text-lg font-bold text-white",
-							children: [
-								hud.playerRounds,
-								" — ",
-								hud.rivalRounds
-							]
+							children: isTeams ? `${t.teamSolarShort} ${hud.teamRounds[0]} — ${hud.teamRounds[1]} ${t.teamAstralShort}` : `${hud.playerRounds} — ${hud.rivalRounds}`
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "mt-5 grid grid-cols-2 gap-2.5 text-start",
@@ -55003,7 +58262,8 @@ var GameHud = ({ hud, grimoire, controlsSettings, lang, localHostAddress = null,
 var SHAPES = [
 	"orb",
 	"lance",
-	"mortar"
+	"mortar",
+	"nova"
 ];
 var AUGMENTS = [
 	"overcharge",
@@ -55221,9 +58481,9 @@ var GrimoireForge = ({ lang, grimoire, onSave, onClose }) => {
 													" ",
 													t.velocity
 												]
-											}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 												className: "font-mono-num mt-0.5 text-base font-bold text-[#7dd3fc]",
-												children: [Math.round(computed.speed), " m/s"]
+												children: computed.isNova ? `${computed.blastRadius.toFixed(1)}m AoE` : `${Math.round(computed.speed)} m/s`
 											})]
 										}),
 										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -55281,7 +58541,7 @@ var GrimoireForge = ({ lang, grimoire, onSave, onClose }) => {
 								className: "mb-1.5 text-[11px] font-semibold tracking-[0.12em] text-[#c7b7a3] uppercase",
 								children: t.deliveryForm
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-								className: "grid grid-cols-3 gap-2",
+								className: "grid grid-cols-2 gap-2",
 								children: SHAPES.map((s) => {
 									const sel = current.shape === s;
 									return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
@@ -55341,10 +58601,15 @@ var GrimoireForge = ({ lang, grimoire, onSave, onClose }) => {
 	});
 };
 // src/components/LanLobbyModal.tsx
-var LanLobbyModal = ({ lang, onHost, onHostOfflineWifi, onJoin, onClose, errorMessage, initialRoomCode = "" }) => {
+var LanLobbyModal = ({ lang, defaultArenaId, defaultEventsEnabled, onHost, onHostOfflineWifi, onJoin, onClose, errorMessage, initialRoomCode = "" }) => {
 	const t = STRINGS[lang];
+	const arenaLabels = ARENA_I18N[lang];
+	const modeLabels = LAN_MODE_I18N[lang];
 	const isNativeLan = supportsNativeOfflineLan();
 	const [wizardName, setWizardName] = (0, import_react.useState)(lang === "ar" ? "الساحر" : "Archmage");
+	const [hostArenaId, setHostArenaId] = (0, import_react.useState)(defaultArenaId);
+	const [hostMode, setHostMode] = (0, import_react.useState)("ffa");
+	const [hostEvents, setHostEvents] = (0, import_react.useState)(defaultEventsEnabled);
 	const [localIp, setLocalIp] = (0, import_react.useState)("");
 	const [udpHosts, setUdpHosts] = (0, import_react.useState)([]);
 	const [lanInfo, setLanInfo] = (0, import_react.useState)(null);
@@ -55429,6 +58694,11 @@ var LanLobbyModal = ({ lang, onHost, onHostOfflineWifi, onJoin, onClose, errorMe
 		onJoin(wizardName, manualCode.trim().toUpperCase(), targetUrl);
 	};
 	const webRooms = !isNativeLan && lanInfo ? lanInfo.rooms : [];
+	const hostOpts = {
+		arenaId: hostArenaId,
+		lanMode: hostMode,
+		eventsEnabled: hostEvents
+	};
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 		className: "fixed inset-0 z-40 flex items-center justify-center bg-[#090710]/85 p-3 sm:p-4",
 		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -55455,7 +58725,7 @@ var LanLobbyModal = ({ lang, onHost, onHostOfflineWifi, onJoin, onClose, errorMe
 				className: "flex flex-col gap-3.5 overflow-y-auto p-4 sm:p-5",
 				children: [
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex flex-wrap items-center justify-between gap-2 rounded border border-[#38bdf8]/35 bg-[#0f1a2a] px-3.5 py-2.5",
+						className: "flex flex-wrap items-center justify-between gap-2 rounded border border-[#38bdf8]/35 bg-[#0f1a2a] px-3.5 py-2",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "flex items-center gap-2 text-xs font-semibold text-[#7dd3fc]",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Radio, {
@@ -55484,14 +58754,14 @@ var LanLobbyModal = ({ lang, onHost, onHostOfflineWifi, onJoin, onClose, errorMe
 							value: wizardName,
 							onChange: (e) => setWizardName(e.target.value),
 							placeholder: t.wizardPlaceholder,
-							className: "w-full rounded border border-[#d4a459]/35 bg-[#1b152b] px-3 py-2.5 text-sm text-white outline-none focus:border-[#e4b464]"
+							className: "w-full rounded border border-[#d4a459]/35 bg-[#1b152b] px-3 py-2 text-sm text-white outline-none focus:border-[#e4b464]"
 						})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 							type: "button",
 							onClick: () => {
-								if (isNativeLan) onHostOfflineWifi(wizardName);
-								else onHost(wizardName, void 0, manualHost.trim() || getArenaServerUrl());
+								if (isNativeLan) onHostOfflineWifi(wizardName, hostOpts);
+								else onHost(wizardName, hostOpts, void 0, manualHost.trim() || getArenaServerUrl());
 							},
-							className: "flex flex-col items-center justify-center rounded border border-[#f5c778] bg-[#b8471c] px-4 py-2.5 text-center transition-colors hover:bg-[#cf5323] sm:self-end",
+							className: "flex flex-col items-center justify-center rounded border border-[#f5c778] bg-[#b8471c] px-4 py-2 text-center transition-colors hover:bg-[#cf5323] sm:self-end",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 								className: "font-display text-xs font-bold tracking-[0.12em] text-white uppercase sm:text-sm",
 								children: isNativeLan ? t.hostLocalWifi : t.hostServerRoom
@@ -55499,6 +58769,57 @@ var LanLobbyModal = ({ lang, onHost, onHostOfflineWifi, onJoin, onClose, errorMe
 								className: "mt-0.5 max-w-[230px] text-[10px] leading-tight text-[#ffe4cc]",
 								children: isNativeLan ? t.hostLocalDesc : t.hostServerDesc
 							})]
+						})]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "grid gap-2.5 rounded border border-[#d4a459]/25 bg-[#181326] p-3",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex flex-wrap items-center justify-between gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-1.5",
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "text-[10px] font-semibold tracking-wider text-[#b4a490] uppercase",
+										children: [t.matchModeLabel, ":"]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => setHostMode("ffa"),
+										className: `rounded border px-2.5 py-1 text-[11px] font-bold uppercase ${hostMode === "ffa" ? "border-[#e4b464] bg-[#2a2042] text-white" : "border-white/15 bg-[#120e1c] text-[#a99b88]"}`,
+										children: t.modeFfaFull
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => setHostMode("teams"),
+										className: `rounded border px-2.5 py-1 text-[11px] font-bold uppercase ${hostMode === "teams" ? "border-[#38bdf8] bg-[#12263b] text-[#bae6fd]" : "border-white/15 bg-[#120e1c] text-[#a99b88]"}`,
+										children: t.modeTeamsFull
+									})
+								]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => setHostEvents((v) => !v),
+								className: `flex items-center gap-1 rounded border px-2.5 py-1 text-[11px] font-bold uppercase ${hostEvents ? "border-[#f59e0b]/60 bg-[#2d1d10] text-[#fde68a]" : "border-white/15 bg-[#120e1c] text-[#9b8d7d]"}`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Zap, { size: 11 }), hostEvents ? t.eventsOn : t.eventsOff]
+							})]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "grid grid-cols-3 gap-1.5",
+							children: ARENA_ORDER.map((id) => {
+								const active = hostArenaId === id;
+								const accent = ARENA_THEMES[id].accentHex;
+								return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: () => setHostArenaId(id),
+									className: `rounded border px-2 py-1.5 text-start transition-colors ${active ? "bg-[#261d3b] text-white" : "border-white/10 bg-[#130f1e] text-[#b4a490] hover:border-white/25"}`,
+									style: { borderColor: active ? accent : void 0 },
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+										className: "truncate text-[11px] font-bold",
+										children: arenaLabels[id].name
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+										className: "truncate text-[9px] text-[#9f9180]",
+										children: arenaLabels[id].trait
+									})]
+								}, id);
+							})
 						})]
 					}),
 					errorMessage && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
@@ -55523,12 +58844,14 @@ var LanLobbyModal = ({ lang, onHost, onHostOfflineWifi, onJoin, onClose, errorMe
 						className: "flex flex-col gap-2",
 						children: [udpHosts.map((host) => {
 							const isFull = host.players >= host.maxPlayers;
+							const aId = sanitizeArenaId(host.arenaId);
+							const modeKey = host.lanMode === "teams" ? "teams" : "ffa";
 							return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 								className: "flex items-center justify-between gap-2 rounded border border-[#38bdf8]/35 bg-[#151c2e] px-3.5 py-2.5",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 									className: "min-w-0",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "flex flex-wrap items-center gap-2",
+										className: "flex flex-wrap items-center gap-1.5",
 										children: [
 											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 												className: "truncate text-sm font-bold text-white",
@@ -55538,18 +58861,28 @@ var LanLobbyModal = ({ lang, onHost, onHostOfflineWifi, onJoin, onClose, errorMe
 												className: "font-mono-num rounded bg-[#272042] px-1.5 py-0.5 text-[10px] font-bold tracking-widest text-[#f5c778]",
 												children: host.roomCode
 											}),
-											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-												className: "font-mono-num text-[11px] text-[#7dd3fc]",
-												children: [
-													host.ip,
-													":",
-													host.port
-												]
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "rounded bg-[#10263a] px-1.5 py-0.5 text-[10px] font-bold text-[#7dd3fc]",
+												children: modeLabels[modeKey]
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "rounded bg-[#221a36] px-1.5 py-0.5 text-[10px] text-[#e8d5b7]",
+												children: arenaLabels[aId].name
 											})
 										]
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "mt-0.5 flex items-center gap-1.5 text-[11px] text-[#a9b8c9]",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Users, { size: 11 }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.wizardsCount.replace("{p}", String(host.players)).replace("{max}", String(host.maxPlayers)).replace("{r}", String(host.roundNumber)) })]
+										className: "mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-[#a9b8c9]",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: "flex items-center gap-1",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Users, { size: 11 }), t.wizardsCount.replace("{p}", String(host.players)).replace("{max}", String(host.maxPlayers)).replace("{r}", String(host.roundNumber))]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: "font-mono-num text-[10px] text-[#7dd3fc]/80",
+											children: [
+												host.ip,
+												":",
+												host.port
+											]
+										})]
 									})]
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 									type: "button",
@@ -55561,21 +58894,37 @@ var LanLobbyModal = ({ lang, onHost, onHostOfflineWifi, onJoin, onClose, errorMe
 							}, host.id);
 						}), webRooms.map((room) => {
 							const isFull = room.players >= room.maxPlayers;
+							const aId = sanitizeArenaId(room.arenaId);
+							const modeKey = room.lanMode === "teams" ? "teams" : "ffa";
 							return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 								className: "flex items-center justify-between gap-2 rounded border border-[#d4a459]/25 bg-[#1a1428] px-3.5 py-2.5",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "flex items-center gap-2",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "font-mono-num rounded bg-[#2c2144] px-2 py-0.5 text-xs font-bold tracking-widest text-[#f5c778]",
-										children: room.code
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-sm font-semibold text-white",
-										children: room.hostName
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "min-w-0",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex flex-wrap items-center gap-1.5",
+										children: [
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "font-mono-num rounded bg-[#2c2144] px-2 py-0.5 text-xs font-bold tracking-widest text-[#f5c778]",
+												children: room.code
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "truncate text-sm font-semibold text-white",
+												children: room.hostName
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "rounded bg-[#10263a] px-1.5 py-0.5 text-[10px] font-bold text-[#7dd3fc]",
+												children: modeLabels[modeKey]
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "rounded bg-[#221a36] px-1.5 py-0.5 text-[10px] text-[#e8d5b7]",
+												children: arenaLabels[aId].name
+											})
+										]
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "mt-0.5 flex items-center gap-1.5 text-[11px] text-[#a99b88]",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Users, { size: 11 }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.wizardsCount.replace("{p}", String(room.players)).replace("{max}", String(room.maxPlayers)).replace("{r}", String(room.roundNumber)) })]
 									})]
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "mt-0.5 flex items-center gap-1.5 text-[11px] text-[#a99b88]",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Users, { size: 11 }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.wizardsCount.replace("{p}", String(room.players)).replace("{max}", String(room.maxPlayers)).replace("{r}", String(room.roundNumber)) })]
-								})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 									type: "button",
 									disabled: isFull,
 									onClick: () => onJoin(wizardName, room.code, manualHost.trim() || getArenaServerUrl()),
@@ -55815,7 +59164,7 @@ var LayoutEditorOverlay = ({ settings, selectedControl, lang, onChangeLanguage, 
 						})
 					]
 				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "grid gap-2.5 border-t border-white/10 pt-2 sm:grid-cols-2",
+					className: "grid max-h-[60vh] gap-2 overflow-y-auto border-t border-white/10 pt-2 sm:grid-cols-2",
 					children: [
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
 							className: "flex items-center gap-2 text-[11px]",
@@ -55920,6 +59269,83 @@ var LayoutEditorOverlay = ({ settings, selectedControl, lang, onChangeLanguage, 
 									children: [Math.round(settings.hudScale * 100), "%"]
 								})
 							]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+							className: "flex cursor-pointer items-center justify-between rounded border border-white/10 bg-[#1a1428] px-2.5 py-1.5 text-[11px]",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "text-[#c7b7a3]",
+								children: t.hapticsLabel
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "checkbox",
+								checked: settings.hapticsEnabled,
+								onChange: (e) => onChangeSettings({
+									...settings,
+									hapticsEnabled: e.target.checked
+								}),
+								className: "accent-[#e4b464]"
+							})]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+							className: "flex cursor-pointer items-center justify-between rounded border border-white/10 bg-[#1a1428] px-2.5 py-1.5 text-[11px]",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "text-[#c7b7a3]",
+								children: t.gyroLabel
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "checkbox",
+								checked: settings.gyroEnabled,
+								onChange: (e) => onChangeSettings({
+									...settings,
+									gyroEnabled: e.target.checked
+								}),
+								className: "accent-[#38bdf8]"
+							})]
+						}),
+						settings.gyroEnabled && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+							className: "flex items-center gap-2 text-[11px] sm:col-span-2",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "w-28 shrink-0 text-[#c7b7a3]",
+									children: t.gyroSensitivity
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+									type: "range",
+									min: .2,
+									max: 2.5,
+									step: .05,
+									value: settings.gyroSensitivity,
+									onChange: (e) => onChangeSettings({
+										...settings,
+										gyroSensitivity: Number(e.target.value)
+									}),
+									className: "w-full accent-[#38bdf8]"
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "font-mono-num w-11 text-right text-[10px] text-white",
+									children: [settings.gyroSensitivity.toFixed(2), "x"]
+								})
+							]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center justify-between rounded border border-white/10 bg-[#1a1428] px-2.5 py-1 text-[11px] sm:col-span-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "text-[#c7b7a3]",
+								children: t.graphicsLabel
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "flex items-center gap-1",
+								children: [
+									"low",
+									"medium",
+									"high"
+								].map((q) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => onChangeSettings({
+										...settings,
+										graphicsQuality: q
+									}),
+									className: `rounded px-2 py-0.5 text-[10px] font-bold ${settings.graphicsQuality === q ? "bg-[#e4b464] text-[#140f1e]" : "bg-[#120e1c] text-[#bfb09d] hover:text-white"}`,
+									children: GRAPHICS_I18N[lang][q]
+								}, q))
+							})]
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
 							className: "flex cursor-pointer items-center justify-between rounded border border-white/10 bg-[#1a1428] px-2.5 py-1.5 text-[11px]",
@@ -56190,8 +59616,9 @@ var OfflineIndicator = ({ lang = "en" }) => {
 	});
 };
 // src/components/TitleScreen.tsx
-var TitleScreen = ({ lang, onToggleLanguage, onStartSolo, onOpenLan, onOpenForge, onOpenControls, touchEnabled, muted, onToggleMute, modalOpen }) => {
+var TitleScreen = ({ lang, selectedArenaId, eventsEnabled, onSelectArena, onToggleEvents, onToggleLanguage, onStartSolo, onOpenLan, onOpenForge, onOpenControls, touchEnabled, muted, onToggleMute, modalOpen }) => {
 	const t = STRINGS[lang];
+	const arenaLabels = ARENA_I18N[lang];
 	const isAr = lang === "ar";
 	(0, import_react.useEffect)(() => {
 		const onKey = (e) => {
@@ -56205,7 +59632,7 @@ var TitleScreen = ({ lang, onToggleLanguage, onStartSolo, onOpenLan, onOpenForge
 		return () => window.removeEventListener("keydown", onKey);
 	}, [onStartSolo, modalOpen]);
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		className: "pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-5 sm:p-10",
+		className: "pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-4 sm:p-9",
 		children: [
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 				className: "pointer-events-none fixed inset-0 -z-10",
@@ -56254,7 +59681,7 @@ var TitleScreen = ({ lang, onToggleLanguage, onStartSolo, onOpenLan, onOpenForge
 				children: [
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("svg", {
 						viewBox: "0 0 640 165",
-						className: "w-[min(560px,90vw)] drop-shadow-[0_6px_22px_rgba(0,0,0,0.85)]",
+						className: "w-[min(520px,88vw)] drop-shadow-[0_6px_22px_rgba(0,0,0,0.85)]",
 						role: "img",
 						"aria-label": "Shattered Sanctum",
 						children: [
@@ -56377,22 +59804,22 @@ var TitleScreen = ({ lang, onToggleLanguage, onStartSolo, onOpenLan, onOpenForge
 						]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-						className: "mt-3 text-xs font-medium tracking-[0.2em] text-[#d6c2a6] uppercase sm:text-sm",
+						className: "mt-2.5 text-xs font-medium tracking-[0.18em] text-[#d6c2a6] uppercase sm:text-sm",
 						children: t.subtitle
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "pointer-events-auto mt-7 flex flex-wrap items-center justify-center gap-3.5",
+						className: "pointer-events-auto mt-5 flex flex-wrap items-center justify-center gap-3",
 						children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 								type: "button",
 								onClick: onStartSolo,
-								className: "group flex items-center gap-2.5 rounded border border-[#f5c778] bg-[#b8471c] px-7 py-3.5 font-display text-sm font-bold tracking-[0.14em] text-[#fff8ee] uppercase shadow-[0_6px_28px_rgba(184,71,28,0.45)] transition-transform hover:scale-[1.02] hover:bg-[#cf5323] active:scale-[0.98]",
+								className: "group flex items-center gap-2.5 rounded border border-[#f5c778] bg-[#b8471c] px-7 py-3 font-display text-sm font-bold tracking-[0.14em] text-[#fff8ee] uppercase shadow-[0_6px_28px_rgba(184,71,28,0.45)] transition-transform hover:scale-[1.02] hover:bg-[#cf5323] active:scale-[0.98]",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Flame, { size: 17 }), t.enterDuel]
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 								type: "button",
 								onClick: onOpenLan,
-								className: "flex items-center gap-2 rounded border border-[#d4a459]/55 bg-[#161124]/92 px-5 py-3.5 font-display text-xs font-bold tracking-[0.12em] text-[#f3e3c6] uppercase transition-colors hover:border-[#f0c77c] hover:bg-[#221a35]",
+								className: "flex items-center gap-2 rounded border border-[#d4a459]/55 bg-[#161124]/92 px-5 py-3 font-display text-xs font-bold tracking-[0.12em] text-[#f3e3c6] uppercase transition-colors hover:border-[#f0c77c] hover:bg-[#221a35]",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wifi, {
 									size: 16,
 									className: "text-[#38bdf8]"
@@ -56401,11 +59828,37 @@ var TitleScreen = ({ lang, onToggleLanguage, onStartSolo, onOpenLan, onOpenForge
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 								type: "button",
 								onClick: onOpenForge,
-								className: "flex items-center gap-2 rounded border border-[#d4a459]/55 bg-[#161124]/92 px-5 py-3.5 font-display text-xs font-bold tracking-[0.12em] text-[#f3e3c6] uppercase transition-colors hover:border-[#f0c77c] hover:bg-[#221a35]",
+								className: "flex items-center gap-2 rounded border border-[#d4a459]/55 bg-[#161124]/92 px-5 py-3 font-display text-xs font-bold tracking-[0.12em] text-[#f3e3c6] uppercase transition-colors hover:border-[#f0c77c] hover:bg-[#221a35]",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, {
 									size: 16,
 									className: "text-[#eab308]"
 								}), t.grimoireForge]
+							})
+						]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "pointer-events-auto mt-4 flex flex-wrap items-center justify-center gap-1.5 rounded border border-[#d4a459]/30 bg-[#120e1c]/88 p-1.5",
+						children: [
+							ARENA_ORDER.map((id) => {
+								const active = selectedArenaId === id;
+								const accent = ARENA_THEMES[id].accentHex;
+								return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => onSelectArena(id),
+									className: `rounded border px-3 py-1.5 text-[11px] font-bold tracking-wider uppercase transition-colors ${active ? "bg-[#261d3b] text-white" : "border-transparent bg-transparent text-[#bfb09d] hover:text-white"}`,
+									style: { borderColor: active ? accent : "transparent" },
+									children: arenaLabels[id].name
+								}, id);
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: "mx-1 h-4 w-px bg-[#d4a459]/25" }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: onToggleEvents,
+								className: `flex items-center gap-1 rounded border px-2.5 py-1.5 text-[11px] font-bold tracking-wider uppercase transition-colors ${eventsEnabled ? "border-[#f59e0b]/60 bg-[#2d1d10] text-[#fde68a]" : "border-white/15 bg-[#181326] text-[#9b8d7d]"}`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Zap, {
+									size: 12,
+									className: eventsEnabled ? "text-[#f59e0b]" : "text-[#7c7064]"
+								}), eventsEnabled ? t.eventsOn : t.eventsOff]
 							})
 						]
 					})
@@ -56429,16 +59882,26 @@ var TitleScreen = ({ lang, onToggleLanguage, onStartSolo, onOpenLan, onOpenForge
 var INITIAL_HUD = {
 	phase: "title",
 	mode: "solo",
+	arenaId: "sanctum",
+	lanMode: "ffa",
+	eventsEnabled: true,
 	hp: 100,
 	maxHp: 100,
+	shield: 0,
+	maxShield: 50,
 	mana: 100,
 	maxMana: 100,
+	selfAlive: true,
+	selfTeam: 0,
+	isHost: true,
 	rivalName: "Archmage Valen",
 	rivalHp: 100,
 	rivalMaxHp: 100,
 	rivalConnected: true,
 	playerRounds: 0,
 	rivalRounds: 0,
+	teamRounds: [0, 0],
+	roster: [],
 	roundNumber: 1,
 	roundsToWin: 3,
 	roundTimer: 120,
@@ -56469,6 +59932,14 @@ var INITIAL_HUD = {
 	damageFlash: 0,
 	roundWinner: null,
 	matchWinner: null,
+	roundWinnerLabel: null,
+	matchWinnerLabel: null,
+	activeEvent: null,
+	buffs: {
+		overdrive: 0,
+		aether: 0,
+		zephyr: 0
+	},
 	roomCode: null,
 	pingMs: 0,
 	feed: []
@@ -56484,6 +59955,8 @@ function App() {
 	]);
 	const [lang, setLang] = (0, import_react.useState)(() => loadLanguage());
 	const [controlsSettings, setControlsSettings] = (0, import_react.useState)(() => loadControlsSettings());
+	const [selectedArenaId, setSelectedArenaId] = (0, import_react.useState)(() => loadControlsSettings().preferredArenaId);
+	const [eventsEnabled, setEventsEnabled] = (0, import_react.useState)(true);
 	const [layoutEditorOpen, setLayoutEditorOpen] = (0, import_react.useState)(false);
 	const [draftSettings, setDraftSettings] = (0, import_react.useState)(() => loadControlsSettings());
 	const [selectedControl, setSelectedControl] = (0, import_react.useState)("cast");
@@ -56539,6 +60012,13 @@ function App() {
 			smoothing: initialCfg.lookSmoothing,
 			invertY: initialCfg.invertY
 		});
+		engine.setDeviceSettings({
+			hapticsEnabled: initialCfg.hapticsEnabled,
+			gyroEnabled: initialCfg.gyroEnabled,
+			gyroSensitivity: initialCfg.gyroSensitivity,
+			graphicsQuality: initialCfg.graphicsQuality
+		});
+		engine.setArena(initialCfg.preferredArenaId);
 		engineRef.current = engine;
 		return () => {
 			stopNativeLanHost();
@@ -56554,11 +60034,36 @@ function App() {
 			smoothing: active.lookSmoothing,
 			invertY: active.invertY
 		});
+		engineRef.current?.setDeviceSettings({
+			hapticsEnabled: active.hapticsEnabled,
+			gyroEnabled: active.gyroEnabled,
+			gyroSensitivity: active.gyroSensitivity,
+			graphicsQuality: active.graphicsQuality
+		});
 	}, [
 		controlsSettings,
 		draftSettings,
 		layoutEditorOpen
 	]);
+	const handleSelectArena = (0, import_react.useCallback)((arenaId) => {
+		setSelectedArenaId(arenaId);
+		engineRef.current?.setArena(arenaId);
+		setControlsSettings((prev) => {
+			const next = {
+				...prev,
+				preferredArenaId: arenaId
+			};
+			saveControlsSettings(next);
+			return next;
+		});
+	}, []);
+	const handleToggleEvents = (0, import_react.useCallback)(() => {
+		setEventsEnabled((prev) => {
+			const next = !prev;
+			engineRef.current?.setEventsEnabled(next);
+			return next;
+		});
+	}, []);
 	const handleChangeLanguage = (0, import_react.useCallback)((next) => {
 		setLang(next);
 		saveLanguage(next);
@@ -56628,20 +60133,24 @@ function App() {
 		setForgeOpen(false);
 		setLanOpen(false);
 		setLayoutEditorOpen(false);
-		engineRef.current?.startSoloMatch();
-	}, []);
-	const handleHostLan = (0, import_react.useCallback)((wizardName, customCode, serverUrl) => {
+		engineRef.current?.startSoloMatch(selectedArenaId, eventsEnabled);
+	}, [selectedArenaId, eventsEnabled]);
+	const handleHostLan = (0, import_react.useCallback)((wizardName, opts, customCode, serverUrl) => {
 		stopNativeLanHost();
 		setLocalHostAddress(null);
 		setLanError(null);
-		engineRef.current?.connectLan("host", wizardName, customCode, serverUrl);
+		engineRef.current?.connectLan("host", wizardName, customCode, serverUrl, opts);
 	}, []);
-	const handleHostOfflineWifi = (0, import_react.useCallback)(async (wizardName) => {
+	const handleHostOfflineWifi = (0, import_react.useCallback)(async (wizardName, opts) => {
 		setLanError(null);
 		try {
-			const res = await startNativeLanHost(wizardName);
+			const res = await startNativeLanHost(wizardName, {
+				arenaId: opts.arenaId,
+				lanMode: opts.lanMode,
+				eventsEnabled: opts.eventsEnabled
+			});
 			setLocalHostAddress(`${res.ip}:${res.port}`);
-			engineRef.current?.connectLan("host", wizardName, res.roomCode, res.wsUrl);
+			engineRef.current?.connectLan("host", wizardName, res.roomCode, res.wsUrl, opts);
 		} catch {
 			setLanError(STRINGS[lang].hostingStartError);
 		}
@@ -56651,6 +60160,12 @@ function App() {
 		setLocalHostAddress(null);
 		setLanError(null);
 		engineRef.current?.connectLan("join", wizardName, code, serverUrl);
+	}, []);
+	const handleUpdateLanConfig = (0, import_react.useCallback)((cfg) => {
+		engineRef.current?.updateLanConfig(cfg);
+	}, []);
+	const handleSwapLanTeam = (0, import_react.useCallback)(() => {
+		engineRef.current?.swapLanTeam();
 	}, []);
 	const handleReturnTitle = (0, import_react.useCallback)(() => {
 		stopNativeLanHost();
@@ -56681,6 +60196,10 @@ function App() {
 			}),
 			hud.phase === "title" && !layoutEditorOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(TitleScreen, {
 				lang,
+				selectedArenaId,
+				eventsEnabled,
+				onSelectArena: handleSelectArena,
+				onToggleEvents: handleToggleEvents,
 				onToggleLanguage: handleToggleLanguage,
 				onStartSolo: handleStartSolo,
 				onOpenLan: () => {
@@ -56712,6 +60231,8 @@ function App() {
 				onRematch: () => engineRef.current?.requestRematch(),
 				onReturnTitle: handleReturnTitle,
 				onOpenForge: () => setForgeOpen(true),
+				onUpdateLanConfig: handleUpdateLanConfig,
+				onSwapLanTeam: handleSwapLanTeam,
 				onSelectSlot: (idx) => engineRef.current?.selectSlot(idx),
 				onCycleWeave: handleCycleWeave,
 				onTouchMove: (nx, ny) => engineRef.current?.setTouchMove(nx, ny),
@@ -56757,8 +60278,10 @@ function App() {
 			}),
 			lanOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LanLobbyModal, {
 				lang,
+				defaultArenaId: selectedArenaId,
+				defaultEventsEnabled: eventsEnabled,
 				onHost: handleHostLan,
-				onHostOfflineWifi: (name) => void handleHostOfflineWifi(name),
+				onHostOfflineWifi: (name, opts) => void handleHostOfflineWifi(name, opts),
 				onJoin: handleJoinLan,
 				onClose: () => setLanOpen(false),
 				errorMessage: lanError,

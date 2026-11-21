@@ -18,7 +18,7 @@ interface GrimoireForgeProps {
   onClose: () => void;
 }
 
-const SHAPES: SpellShape[] = ['orb', 'lance', 'mortar'];
+const SHAPES: SpellShape[] = ['orb', 'lance', 'mortar', 'nova'];
 const AUGMENTS: SpellAugment[] = ['overcharge', 'swiftcast', 'siege'];
 
 export const GrimoireForge: React.FC<GrimoireForgeProps> = ({
@@ -192,7 +192,7 @@ export const GrimoireForge: React.FC<GrimoireForgeProps> = ({
                     <Gauge size={11} className="text-[#38bdf8]" /> {t.velocity}
                   </div>
                   <div className="font-mono-num mt-0.5 text-base font-bold text-[#7dd3fc]">
-                    {Math.round(computed.speed)} m/s
+                    {computed.isNova ? `${computed.blastRadius.toFixed(1)}m AoE` : `${Math.round(computed.speed)} m/s`}
                   </div>
                 </div>
                 <div className="rounded bg-black/35 px-2.5 py-2">
@@ -266,7 +266,7 @@ export const GrimoireForge: React.FC<GrimoireForgeProps> = ({
               <div className="mb-1.5 text-[11px] font-semibold tracking-[0.12em] text-[#c7b7a3] uppercase">
                 {t.deliveryForm}
               </div>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 {SHAPES.map((s) => {
                   const sel = current.shape === s;
                   return (

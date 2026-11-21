@@ -23,11 +23,11 @@ import {
 import { startNativeLanHost, stopNativeLanHost } from './game/lanDiscovery';
 import { isNativeAndroidApp } from './game/serverConfig';
 import { DEFAULT_GRIMOIRE } from './game/spells';
-import { HudSnapshot, SpellRecipe } from './game/types';
+import { ArenaId, HudSnapshot, LanMatchMode, SpellRecipe } from './game/types';
 import { AndroidTouchOverlay } from './components/AndroidTouchOverlay';
 import { GameHud } from './components/GameHud';
 import { GrimoireForge } from './components/GrimoireForge';
-import { LanLobbyModal } from './components/LanLobbyModal';
+import { LanHostOptions, LanLobbyModal } from './components/LanLobbyModal';
 import { LayoutEditorOverlay } from './components/LayoutEditorOverlay';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { TitleScreen } from './components/TitleScreen';
@@ -35,16 +35,26 @@ import { TitleScreen } from './components/TitleScreen';
 const INITIAL_HUD: HudSnapshot = {
   phase: 'title',
   mode: 'solo',
+  arenaId: 'sanctum',
+  lanMode: 'ffa',
+  eventsEnabled: true,
   hp: 100,
   maxHp: 100,
+  shield: 0,
+  maxShield: 50,
   mana: 100,
   maxMana: 100,
+  selfAlive: true,
+  selfTeam: 0,
+  isHost: true,
   rivalName: 'Archmage Valen',
   rivalHp: 100,
   rivalMaxHp: 100,
   rivalConnected: true,
   playerRounds: 0,
   rivalRounds: 0,
+  teamRounds: [0, 0],
+  roster: [],
   roundNumber: 1,
   roundsToWin: 3,
   roundTimer: 120,
@@ -67,6 +77,10 @@ const INITIAL_HUD: HudSnapshot = {
   damageFlash: 0,
   roundWinner: null,
   matchWinner: null,
+  roundWinnerLabel: null,
+  matchWinnerLabel: null,
+  activeEvent: null,
+  buffs: { overdrive: 0, aether: 0, zephyr: 0 },
   roomCode: null,
   pingMs: 0,
   feed: [],
@@ -86,6 +100,11 @@ export default function App() {
   const [controlsSettings, setControlsSettings] = useState<ControlsSettings>(() =>
     loadControlsSettings()
   );
+  const [selectedArenaId, setSelectedArenaId] = useState<ArenaId>(
+    () => loadControlsSettings().preferredArenaId
+  );
+  const [eventsEnabled, setEventsEnabled] = useState(true);
+
   const [layoutEditorOpen, setLayoutEditorOpen] = useState(false);
   const [draftSettings, setDraftSettings] = useState<ControlsSettings>(() =>
     loadControlsSettings()
@@ -115,7 +134,6 @@ export default function App() {
   const controlsSettingsRef = useRef(controlsSettings);
   controlsSettingsRef.current = controlsSettings;
 
-  // Apply HTML lang + dir whenever language changes
   useEffect(() => {
     applyDocumentLanguage(lang);
   }, [lang]);
@@ -147,6 +165,13 @@ export default function App() {
       smoothing: initialCfg.lookSmoothing,
       invertY: initialCfg.invertY,
     });
+    engine.setDeviceSettings({
+      hapticsEnabled: initialCfg.hapticsEnabled,
+      gyroEnabled: initialCfg.gyroEnabled,
+      gyroSensitivity: initialCfg.gyroSensitivity,
+      graphicsQuality: initialCfg.graphicsQuality,
+    });
+    engine.setArena(initialCfg.preferredArenaId);
     engineRef.current = engine;
 
     return () => {
@@ -156,7 +181,7 @@ export default function App() {
     };
   }, []);
 
-  // Push live camera sensitivity, deadzone, smoothing & invertY changes to the 3D engine
+  // Push live camera, haptics, gyro & graphics settings to the 3D engine
   useEffect(() => {
     const active = layoutEditorOpen ? draftSettings : controlsSettings;
     engineRef.current?.setCameraSettings({
@@ -165,7 +190,31 @@ export default function App() {
       smoothing: active.lookSmoothing,
       invertY: active.invertY,
     });
+    engineRef.current?.setDeviceSettings({
+      hapticsEnabled: active.hapticsEnabled,
+      gyroEnabled: active.gyroEnabled,
+      gyroSensitivity: active.gyroSensitivity,
+      graphicsQuality: active.graphicsQuality,
+    });
   }, [controlsSettings, draftSettings, layoutEditorOpen]);
+
+  const handleSelectArena = useCallback((arenaId: ArenaId) => {
+    setSelectedArenaId(arenaId);
+    engineRef.current?.setArena(arenaId);
+    setControlsSettings((prev) => {
+      const next = { ...prev, preferredArenaId: arenaId };
+      saveControlsSettings(next);
+      return next;
+    });
+  }, []);
+
+  const handleToggleEvents = useCallback(() => {
+    setEventsEnabled((prev) => {
+      const next = !prev;
+      engineRef.current?.setEventsEnabled(next);
+      return next;
+    });
+  }, []);
 
   const handleChangeLanguage = useCallback((next: Language) => {
     setLang(next);
@@ -245,26 +294,30 @@ export default function App() {
     setForgeOpen(false);
     setLanOpen(false);
     setLayoutEditorOpen(false);
-    engineRef.current?.startSoloMatch();
-  }, []);
+    engineRef.current?.startSoloMatch(selectedArenaId, eventsEnabled);
+  }, [selectedArenaId, eventsEnabled]);
 
   const handleHostLan = useCallback(
-    (wizardName: string, customCode?: string, serverUrl?: string) => {
+    (wizardName: string, opts: LanHostOptions, customCode?: string, serverUrl?: string) => {
       void stopNativeLanHost();
       setLocalHostAddress(null);
       setLanError(null);
-      engineRef.current?.connectLan('host', wizardName, customCode, serverUrl);
+      engineRef.current?.connectLan('host', wizardName, customCode, serverUrl, opts);
     },
     []
   );
 
   const handleHostOfflineWifi = useCallback(
-    async (wizardName: string) => {
+    async (wizardName: string, opts: LanHostOptions) => {
       setLanError(null);
       try {
-        const res = await startNativeLanHost(wizardName);
+        const res = await startNativeLanHost(wizardName, {
+          arenaId: opts.arenaId,
+          lanMode: opts.lanMode,
+          eventsEnabled: opts.eventsEnabled,
+        });
         setLocalHostAddress(`${res.ip}:${res.port}`);
-        engineRef.current?.connectLan('host', wizardName, res.roomCode, res.wsUrl);
+        engineRef.current?.connectLan('host', wizardName, res.roomCode, res.wsUrl, opts);
       } catch {
         setLanError(STRINGS[lang].hostingStartError);
       }
@@ -281,6 +334,17 @@ export default function App() {
     },
     []
   );
+
+  const handleUpdateLanConfig = useCallback(
+    (cfg: { arenaId?: ArenaId; lanMode?: LanMatchMode; eventsEnabled?: boolean }) => {
+      engineRef.current?.updateLanConfig(cfg);
+    },
+    []
+  );
+
+  const handleSwapLanTeam = useCallback(() => {
+    engineRef.current?.swapLanTeam();
+  }, []);
 
   const handleReturnTitle = useCallback(() => {
     void stopNativeLanHost();
@@ -303,13 +367,17 @@ export default function App() {
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#0e0c14]">
-      {/* Isolated WebGL Canvas Container — React state updates never recreate this canvas */}
+      {/* Isolated WebGL Canvas Container */}
       <div ref={canvasMountRef} className="fixed inset-0 z-0 h-full w-full" />
 
-      {/* Title Screen over live orbiting 3D Sky-Sanctum */}
+      {/* Title Screen over live orbiting 3D Arena */}
       {hud.phase === 'title' && !layoutEditorOpen && (
         <TitleScreen
           lang={lang}
+          selectedArenaId={selectedArenaId}
+          eventsEnabled={eventsEnabled}
+          onSelectArena={handleSelectArena}
+          onToggleEvents={handleToggleEvents}
           onToggleLanguage={handleToggleLanguage}
           onStartSolo={handleStartSolo}
           onOpenLan={() => {
@@ -345,6 +413,8 @@ export default function App() {
           onRematch={() => engineRef.current?.requestRematch()}
           onReturnTitle={handleReturnTitle}
           onOpenForge={() => setForgeOpen(true)}
+          onUpdateLanConfig={handleUpdateLanConfig}
+          onSwapLanTeam={handleSwapLanTeam}
           onSelectSlot={(idx) => engineRef.current?.selectSlot(idx)}
           onCycleWeave={handleCycleWeave}
           onTouchMove={(nx, ny) => engineRef.current?.setTouchMove(nx, ny)}
@@ -357,7 +427,7 @@ export default function App() {
         />
       )}
 
-      {/* Live Interactive Touch Layout & Camera Editor (works from Title Screen or Mid-Duel) */}
+      {/* Live Interactive Touch Layout, Camera, Gyro & Graphics Editor */}
       {layoutEditorOpen && (
         <>
           <AndroidTouchOverlay
@@ -401,12 +471,14 @@ export default function App() {
         />
       )}
 
-      {/* Local Wi-Fi UDP LAN PvP Lobby Modal */}
+      {/* Local Wi-Fi UDP LAN 4-Player PvP Lobby Modal */}
       {lanOpen && (
         <LanLobbyModal
           lang={lang}
+          defaultArenaId={selectedArenaId}
+          defaultEventsEnabled={eventsEnabled}
           onHost={handleHostLan}
-          onHostOfflineWifi={(name) => void handleHostOfflineWifi(name)}
+          onHostOfflineWifi={(name, opts) => void handleHostOfflineWifi(name, opts)}
           onJoin={handleJoinLan}
           onClose={() => setLanOpen(false)}
           errorMessage={lanError}
@@ -414,7 +486,7 @@ export default function App() {
         />
       )}
 
-      {/* Non-intrusive Offline Connectivity Indicator (web only; Android APK works offline natively) */}
+      {/* Non-intrusive Offline Connectivity Indicator */}
       <OfflineIndicator lang={lang} />
     </div>
   );

@@ -9,7 +9,7 @@ import {
   DEFAULT_CONTROLS_SETTINGS,
   DEFAULT_PLACEMENTS,
 } from '../game/controlsLayout';
-import { CONTROL_LABELS_I18N, Language, STRINGS } from '../game/i18n';
+import { CONTROL_LABELS_I18N, GRAPHICS_I18N, Language, STRINGS } from '../game/i18n';
 
 interface LayoutEditorOverlayProps {
   settings: ControlsSettings;
@@ -212,8 +212,8 @@ export const LayoutEditorOverlay: React.FC<LayoutEditorOverlayProps> = ({
             </div>
           </div>
         ) : (
-          /* Tab 2: Camera Sensitivity, Camera Deadzone, Smoothing, HUD Scale, Invert Y & Language */
-          <div className="grid gap-2.5 border-t border-white/10 pt-2 sm:grid-cols-2">
+          /* Tab 2: Camera, Gyro, Haptics, Graphics Preset & Language */
+          <div className="grid max-h-[60vh] gap-2 overflow-y-auto border-t border-white/10 pt-2 sm:grid-cols-2">
             <label className="flex items-center gap-2 text-[11px]">
               <span className="w-28 shrink-0 text-[#c7b7a3]">{t.cameraSensitivity}</span>
               <input
@@ -297,6 +297,84 @@ export const LayoutEditorOverlay: React.FC<LayoutEditorOverlayProps> = ({
                 {Math.round(settings.hudScale * 100)}%
               </span>
             </label>
+
+            <label className="flex cursor-pointer items-center justify-between rounded border border-white/10 bg-[#1a1428] px-2.5 py-1.5 text-[11px]">
+              <span className="text-[#c7b7a3]">{t.hapticsLabel}</span>
+              <input
+                type="checkbox"
+                checked={settings.hapticsEnabled}
+                onChange={(e) =>
+                  onChangeSettings({
+                    ...settings,
+                    hapticsEnabled: e.target.checked,
+                  })
+                }
+                className="accent-[#e4b464]"
+              />
+            </label>
+
+            <label className="flex cursor-pointer items-center justify-between rounded border border-white/10 bg-[#1a1428] px-2.5 py-1.5 text-[11px]">
+              <span className="text-[#c7b7a3]">{t.gyroLabel}</span>
+              <input
+                type="checkbox"
+                checked={settings.gyroEnabled}
+                onChange={(e) =>
+                  onChangeSettings({
+                    ...settings,
+                    gyroEnabled: e.target.checked,
+                  })
+                }
+                className="accent-[#38bdf8]"
+              />
+            </label>
+
+            {settings.gyroEnabled && (
+              <label className="flex items-center gap-2 text-[11px] sm:col-span-2">
+                <span className="w-28 shrink-0 text-[#c7b7a3]">{t.gyroSensitivity}</span>
+                <input
+                  type="range"
+                  min={0.2}
+                  max={2.5}
+                  step={0.05}
+                  value={settings.gyroSensitivity}
+                  onChange={(e) =>
+                    onChangeSettings({
+                      ...settings,
+                      gyroSensitivity: Number(e.target.value),
+                    })
+                  }
+                  className="w-full accent-[#38bdf8]"
+                />
+                <span className="font-mono-num w-11 text-right text-[10px] text-white">
+                  {settings.gyroSensitivity.toFixed(2)}x
+                </span>
+              </label>
+            )}
+
+            <div className="flex items-center justify-between rounded border border-white/10 bg-[#1a1428] px-2.5 py-1 text-[11px] sm:col-span-2">
+              <span className="text-[#c7b7a3]">{t.graphicsLabel}</span>
+              <div className="flex items-center gap-1">
+                {(['low', 'medium', 'high'] as const).map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() =>
+                      onChangeSettings({
+                        ...settings,
+                        graphicsQuality: q,
+                      })
+                    }
+                    className={`rounded px-2 py-0.5 text-[10px] font-bold ${
+                      settings.graphicsQuality === q
+                        ? 'bg-[#e4b464] text-[#140f1e]'
+                        : 'bg-[#120e1c] text-[#bfb09d] hover:text-white'
+                    }`}
+                  >
+                    {GRAPHICS_I18N[lang][q]}
+                  </button>
+                ))}
+              </div>
+            </div>
 
             <label className="flex cursor-pointer items-center justify-between rounded border border-white/10 bg-[#1a1428] px-2.5 py-1.5 text-[11px]">
               <span className="text-[#c7b7a3]">{t.invertY}</span>

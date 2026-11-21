@@ -14,11 +14,23 @@ import {
   Copy,
   Check,
   Languages,
+  Zap,
+  Eye,
+  ArrowLeftRight,
+  Flame,
 } from 'lucide-react';
+import { ARENA_ORDER, ARENA_THEMES } from '../game/arenaLayout';
 import { ControlsSettings } from '../game/controlsLayout';
-import { Language, RUNE_LABELS_I18N, STRINGS } from '../game/i18n';
+import {
+  ARENA_I18N,
+  EVENT_I18N,
+  Language,
+  POWERUP_I18N,
+  RUNE_LABELS_I18N,
+  STRINGS,
+} from '../game/i18n';
 import { computeSpell } from '../game/spells';
-import { HudSnapshot, SpellRecipe } from '../game/types';
+import { ArenaId, HudSnapshot, LanMatchMode, SpellRecipe } from '../game/types';
 import { RuneIcon } from './RuneIcon';
 import { AndroidTouchOverlay } from './AndroidTouchOverlay';
 
@@ -40,6 +52,12 @@ interface GameHudProps {
   onRematch: () => void;
   onReturnTitle: () => void;
   onOpenForge: () => void;
+  onUpdateLanConfig: (cfg: {
+    arenaId?: ArenaId;
+    lanMode?: LanMatchMode;
+    eventsEnabled?: boolean;
+  }) => void;
+  onSwapLanTeam: () => void;
   onSelectSlot: (idx: number) => void;
   onCycleWeave: (hand: 'left' | 'right') => void;
   onTouchMove: (nx: number, ny: number) => void;
@@ -69,6 +87,8 @@ export const GameHud: React.FC<GameHudProps> = ({
   onRematch,
   onReturnTitle,
   onOpenForge,
+  onUpdateLanConfig,
+  onSwapLanTeam,
   onSelectSlot,
   onCycleWeave,
   onTouchMove,
@@ -81,11 +101,25 @@ export const GameHud: React.FC<GameHudProps> = ({
 }) => {
   const t = STRINGS[lang];
   const runeLabels = RUNE_LABELS_I18N[lang];
+  const arenaLabels = ARENA_I18N[lang];
+  const eventLabels = EVENT_I18N[lang];
+  const powerupLabels = POWERUP_I18N[lang];
   const activeSpell = computeSpell(grimoire[hud.activeSlot]);
   const [copiedInvite, setCopiedInvite] = useState(false);
+
   const hpPct = Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100));
+  const shieldPct = Math.max(0, Math.min(100, (hud.shield / Math.max(1, hud.maxShield)) * 100));
   const manaPct = Math.max(0, Math.min(100, (hud.mana / hud.maxMana) * 100));
   const hudScale = controlsSettings.hudScale;
+
+  const isMultiFfa = hud.mode === 'lan' && hud.lanMode === 'ffa' && hud.roster.length > 2;
+  const isTeams = hud.mode === 'lan' && hud.lanMode === 'teams';
+  const isSpectating = hud.mode === 'lan' && !hud.selfAlive && hud.phase === 'playing';
+
+  const activeBuffList: Array<{ key: 'overdrive' | 'aether' | 'zephyr'; secs: number; color: string }> = [];
+  if (hud.buffs.overdrive > 0.1) activeBuffList.push({ key: 'overdrive', secs: hud.buffs.overdrive, color: '#f97316' });
+  if (hud.buffs.aether > 0.1) activeBuffList.push({ key: 'aether', secs: hud.buffs.aether, color: '#c084fc' });
+  if (hud.buffs.zephyr > 0.1) activeBuffList.push({ key: 'zephyr', secs: hud.buffs.zephyr, color: '#34d399' });
 
   const handleCopyInvite = () => {
     if (!hud.roomCode) return;
@@ -109,7 +143,7 @@ export const GameHud: React.FC<GameHudProps> = ({
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20 overflow-hidden select-none">
-      {/* Subtle Damage Flash Border (compositor opacity-only, zero blur) */}
+      {/* Subtle Damage Flash Border */}
       {!layoutEditorOpen && hud.damageFlash > 0.01 && (
         <div
           className="pointer-events-none fixed inset-0 border-[10px] border-rose-500/80"
@@ -130,8 +164,8 @@ export const GameHud: React.FC<GameHudProps> = ({
         />
       )}
 
-      {/* ANDROID / TOUCH CONTROLS LAYER (rendered beneath top-bar controls so top buttons stay tappable) */}
-      {touchEnabled && hud.phase === 'playing' && !layoutEditorOpen && (
+      {/* ANDROID / TOUCH CONTROLS LAYER */}
+      {touchEnabled && hud.phase === 'playing' && !isSpectating && !layoutEditorOpen && (
         <AndroidTouchOverlay
           hud={hud}
           grimoire={grimoire}
@@ -149,7 +183,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         />
       )}
 
-      {/* TOP BAR: Perimeter Scoreboard & Minimal Controls (hidden while customizing layout) */}
+      {/* TOP BAR: Perimeter Scoreboard & Minimal Controls */}
       {!layoutEditorOpen && (
         <div dir="ltr" className="relative z-30 flex items-start justify-between p-2.5 sm:p-4">
           {/* Top-Left: Compact Vitals on Touch Mode, or LAN/Ruins Readout on Desktop */}
@@ -163,7 +197,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             {touchEnabled ? (
               <div className="flex w-36 flex-col gap-1 rounded border border-[#d4a459]/35 bg-[#120e1c]/82 px-2 py-1.5 shadow-md">
                 <div className="flex items-center gap-1.5">
-                  <span className="w-7 text-[9px] font-bold tracking-wider text-[#f3c6cc] uppercase">
+                  <span className="w-6 text-[9px] font-bold tracking-wider text-[#f3c6cc] uppercase">
                     {t.hpShort}
                   </span>
                   <div className="h-2 flex-1 overflow-hidden rounded-sm bg-[#291724]">
@@ -176,8 +210,24 @@ export const GameHud: React.FC<GameHudProps> = ({
                     {hud.hp}
                   </span>
                 </div>
+                {hud.shield > 0 && (
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-6 text-[9px] font-bold tracking-wider text-[#a5f3fc] uppercase">
+                      {t.shShort}
+                    </span>
+                    <div className="h-1.5 flex-1 overflow-hidden rounded-sm bg-[#0f2938]">
+                      <div
+                        className="h-full bg-[#22d3ee] transition-[width] duration-100"
+                        style={{ width: `${shieldPct}%` }}
+                      />
+                    </div>
+                    <span className="font-mono-num w-6 text-right text-[10px] font-bold text-[#67e8f9]">
+                      {hud.shield}
+                    </span>
+                  </div>
+                )}
                 <div className="flex items-center gap-1.5">
-                  <span className="w-7 text-[9px] font-bold tracking-wider text-[#bae6fd] uppercase">
+                  <span className="w-6 text-[9px] font-bold tracking-wider text-[#bae6fd] uppercase">
                     {t.mpShort}
                   </span>
                   <div className="h-1.5 flex-1 overflow-hidden rounded-sm bg-[#102336]">
@@ -210,6 +260,9 @@ export const GameHud: React.FC<GameHudProps> = ({
                     <span className="font-mono-num font-bold tracking-widest">
                       {t.roomLabel} {hud.roomCode}
                     </span>
+                    <span className="rounded bg-[#1a2e45] px-1.5 py-0.5 text-[10px] font-bold text-[#e2d6c5]">
+                      {arenaLabels[hud.arenaId].name}
+                    </span>
                     {hud.pingMs > 0 && (
                       <span className="font-mono-num text-[10px] text-[#7dd3fc]/80">
                         {hud.pingMs}ms
@@ -225,63 +278,173 @@ export const GameHud: React.FC<GameHudProps> = ({
                 </div>
               </>
             )}
+
+            {/* Active Power-Up Buff Timers */}
+            {activeBuffList.length > 0 && (
+              <div className="mt-0.5 flex flex-wrap gap-1">
+                {activeBuffList.map((b) => (
+                  <div
+                    key={b.key}
+                    className="flex items-center gap-1 rounded border bg-[#120e1c]/90 px-2 py-0.5 text-[10px] font-bold text-white"
+                    style={{ borderColor: b.color }}
+                  >
+                    <Zap size={10} style={{ color: b.color }} />
+                    <span>{powerupLabels[b.key].name}</span>
+                    <span className="font-mono-num" style={{ color: b.color }}>
+                      {Math.ceil(b.secs)}s
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
-          {/* Top-Center: Clean Match Round Scoreboard */}
+          {/* Top-Center: Adaptive Scoreboard (Solo 1v1, 2v2 Teams, or 3P/4P FFA) */}
           <div
             style={{
               transform: `scale(${hudScale})`,
               transformOrigin: 'top center',
             }}
-            className={`flex items-center rounded border border-[#d4a459]/40 bg-[#120e1c]/86 shadow-lg ${
-              touchEnabled ? 'gap-2 px-2.5 py-1' : 'gap-3 px-4 py-1.5'
-            }`}
+            className="flex flex-col items-center gap-1.5"
           >
-            <div className="flex items-center gap-1.5">
-              <span className="font-display text-[11px] font-bold tracking-wider text-[#f7e7c8] uppercase">
-                {t.you}
-              </span>
-              <span
-                className={`font-mono-num font-bold text-[#f5c778] ${
-                  touchEnabled ? 'text-sm' : 'text-lg'
+            {isTeams ? (
+              <div
+                className={`flex items-center rounded border border-[#d4a459]/45 bg-[#120e1c]/88 shadow-lg ${
+                  touchEnabled ? 'gap-2 px-2.5 py-1' : 'gap-3 px-4 py-1.5'
                 }`}
               >
-                {hud.playerRounds}
-              </span>
-            </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-display text-[11px] font-bold tracking-wider text-[#f59e0b] uppercase">
+                    {t.teamSolarShort}
+                  </span>
+                  <span className="font-mono-num text-base font-bold text-[#fde68a]">
+                    {hud.teamRounds[0]}
+                  </span>
+                </div>
 
-            <div
-              className={`flex flex-col items-center border-x border-[#d4a459]/25 ${
-                touchEnabled ? 'px-2' : 'px-3'
-              }`}
-            >
-              <span className="text-[8px] font-semibold tracking-[0.14em] text-[#b4a490] uppercase">
-                {t.roundShort}
-                {hud.roundNumber}
-              </span>
-              <span className="font-mono-num text-[11px] font-bold text-white">
-                {hud.mode === 'solo'
-                  ? formatTimer(hud.roundTimer)
-                  : `BO${hud.roundsToWin * 2 - 1}`}
-              </span>
-            </div>
+                <div className="flex flex-col items-center border-x border-[#d4a459]/25 px-2.5">
+                  <span className="text-[8px] font-semibold tracking-[0.14em] text-[#b4a490] uppercase">
+                    {t.roundShort}
+                    {hud.roundNumber} · {t.modeTeams}
+                  </span>
+                  <span className="font-mono-num text-[10px] font-bold text-white">
+                    {hud.roster.filter((r) => r.team === 0 && r.alive).length}v
+                    {hud.roster.filter((r) => r.team === 1 && r.alive).length}
+                  </span>
+                </div>
 
-            <div className="flex items-center gap-1.5">
-              <span
-                className={`font-mono-num font-bold text-[#fb7185] ${
-                  touchEnabled ? 'text-sm' : 'text-lg'
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono-num text-base font-bold text-[#7dd3fc]">
+                    {hud.teamRounds[1]}
+                  </span>
+                  <span className="font-display text-[11px] font-bold tracking-wider text-[#38bdf8] uppercase">
+                    {t.teamAstralShort}
+                  </span>
+                </div>
+              </div>
+            ) : isMultiFfa ? (
+              <div className="flex items-center gap-1.5 rounded border border-[#d4a459]/40 bg-[#120e1c]/88 px-2.5 py-1 shadow-lg">
+                <span className="font-mono-num border-r border-[#d4a459]/25 pr-2 text-[10px] font-bold text-[#f5c778]">
+                  {t.roundShort}
+                  {hud.roundNumber}
+                </span>
+                {hud.roster.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] ${
+                      entry.alive
+                        ? entry.isSelf
+                          ? 'bg-[#2a2042] text-white'
+                          : 'bg-[#1a1526] text-[#e2d6c5]'
+                        : 'bg-[#120e1c] text-[#6d625a] line-through'
+                    }`}
+                  >
+                    <span className="max-w-[54px] truncate font-bold">
+                      {entry.isSelf ? t.you : entry.name}
+                    </span>
+                    <span className="font-mono-num font-bold text-[#f5c778]">
+                      {entry.roundsWon}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div
+                className={`flex items-center rounded border border-[#d4a459]/40 bg-[#120e1c]/86 shadow-lg ${
+                  touchEnabled ? 'gap-2 px-2.5 py-1' : 'gap-3 px-4 py-1.5'
                 }`}
               >
-                {hud.rivalRounds}
-              </span>
-              <span
-                className={`truncate font-display text-[11px] font-bold tracking-wider text-[#f3d1d8] uppercase ${
-                  touchEnabled ? 'max-w-[70px]' : 'max-w-[110px]'
-                }`}
-              >
-                {hud.rivalName}
-              </span>
-            </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-display text-[11px] font-bold tracking-wider text-[#f7e7c8] uppercase">
+                    {t.you}
+                  </span>
+                  <span
+                    className={`font-mono-num font-bold text-[#f5c778] ${
+                      touchEnabled ? 'text-sm' : 'text-lg'
+                    }`}
+                  >
+                    {hud.playerRounds}
+                  </span>
+                </div>
+
+                <div
+                  className={`flex flex-col items-center border-x border-[#d4a459]/25 ${
+                    touchEnabled ? 'px-2' : 'px-3'
+                  }`}
+                >
+                  <span className="text-[8px] font-semibold tracking-[0.14em] text-[#b4a490] uppercase">
+                    {t.roundShort}
+                    {hud.roundNumber}
+                  </span>
+                  <span className="font-mono-num text-[11px] font-bold text-white">
+                    {hud.mode === 'solo'
+                      ? formatTimer(hud.roundTimer)
+                      : `BO${hud.roundsToWin * 2 - 1}`}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={`font-mono-num font-bold text-[#fb7185] ${
+                      touchEnabled ? 'text-sm' : 'text-lg'
+                    }`}
+                  >
+                    {hud.rivalRounds}
+                  </span>
+                  <span
+                    className={`truncate font-display text-[11px] font-bold tracking-wider text-[#f3d1d8] uppercase ${
+                      touchEnabled ? 'max-w-[70px]' : 'max-w-[110px]'
+                    }`}
+                  >
+                    {hud.rivalName}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Active Random Arena Event Banner (Slim, non-intrusive) */}
+            {hud.activeEvent && hud.phase === 'playing' && (
+              <div className="flex min-w-[200px] flex-col overflow-hidden rounded border border-[#f59e0b]/70 bg-[#24140d]/92 px-3 py-1 text-center shadow-lg">
+                <div className="flex items-center justify-center gap-1.5 text-[10px] font-bold tracking-wider text-[#fde68a] uppercase">
+                  <Flame size={11} className="text-[#f97316]" />
+                  <span>{eventLabels[hud.activeEvent.kind].name}</span>
+                  <span className="font-mono-num text-[#fdba74]">
+                    {Math.ceil(hud.activeEvent.remaining)}s
+                  </span>
+                </div>
+                <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-black/40">
+                  <div
+                    className="h-full bg-[#f59e0b] transition-[width] duration-150"
+                    style={{
+                      width: `${Math.max(
+                        0,
+                        Math.min(100, (hud.activeEvent.remaining / Math.max(1, hud.activeEvent.duration)) * 100)
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Top-Right: Minimal Static Action Icons */}
@@ -292,6 +455,19 @@ export const GameHud: React.FC<GameHudProps> = ({
               transformOrigin: 'top right',
             }}
           >
+            {isTeams && hud.phase === 'playing' && (
+              <button
+                type="button"
+                onClick={onSwapLanTeam}
+                title={t.swapTeam}
+                className={`flex items-center justify-center gap-1 rounded border border-[#38bdf8]/40 bg-[#102235]/88 px-2 text-[10px] font-bold text-[#bae6fd] hover:text-white ${
+                  touchEnabled ? 'h-8' : 'h-9'
+                }`}
+              >
+                <ArrowLeftRight size={13} />
+                <span className="hidden sm:inline">{t.swapTeam}</span>
+              </button>
+            )}
             {!touchEnabled && (
               <button
                 type="button"
@@ -342,12 +518,15 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
-      {/* Waiting for Local Wi-Fi LAN Opponent Banner */}
+      {/* Waiting for Local Wi-Fi LAN Wizards Banner */}
       {!layoutEditorOpen && hud.mode === 'lan' && !hud.rivalConnected && hud.phase === 'playing' && (
         <div className="pointer-events-auto relative z-30 mx-auto mt-1 flex w-fit flex-wrap items-center justify-center gap-2 rounded border border-[#38bdf8]/45 bg-[#0f1a2a]/92 px-3.5 py-1.5 text-center text-xs text-[#bae6fd]">
           <span>{t.waitingForFriend}</span>
           {localHostAddress && (
-            <span className="font-mono-num rounded bg-[#152a42] px-2 py-0.5 text-[11px] font-bold text-white" dir="ltr">
+            <span
+              className="font-mono-num rounded bg-[#152a42] px-2 py-0.5 text-[11px] font-bold text-white"
+              dir="ltr"
+            >
               {localHostAddress}
             </span>
           )}
@@ -367,7 +546,18 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
-      {/* Subtle Combat Event Feed (max 2 lines on mobile, 3 on desktop) */}
+      {/* Spectator Mode Banner when eliminated mid-round in 3P/4P LAN */}
+      {!layoutEditorOpen && isSpectating && (
+        <div className="pointer-events-none fixed bottom-6 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center rounded border border-[#38bdf8]/55 bg-[#0f1829]/92 px-5 py-2.5 text-center shadow-xl">
+          <div className="flex items-center gap-2 font-display text-xs font-bold tracking-[0.16em] text-[#7dd3fc] uppercase">
+            <Eye size={14} />
+            {t.spectatingTitle}
+          </div>
+          <div className="mt-0.5 text-[11px] text-[#bfd0e0]">{t.spectatingSub}</div>
+        </div>
+      )}
+
+      {/* Subtle Combat Event Feed */}
       {!layoutEditorOpen && hud.feed.length > 0 && hud.phase === 'playing' && (
         <div
           className={`pointer-events-none fixed right-3 z-25 flex flex-col items-end gap-1 ${
@@ -389,10 +579,9 @@ export const GameHud: React.FC<GameHudProps> = ({
       )}
 
       {/* CENTER ARCANE RETICLE + CHARGE RING + HITMARKER + PARRY BANNER */}
-      {!layoutEditorOpen && hud.phase === 'playing' && (
+      {!layoutEditorOpen && hud.phase === 'playing' && !isSpectating && (
         <div className="pointer-events-none fixed top-1/2 left-1/2 z-25 -translate-x-1/2 -translate-y-1/2">
           <svg width="64" height="64" viewBox="0 0 64 64" className="overflow-visible">
-            {/* Outer Charge Progress Ring */}
             {hud.chargeRatio > 0.01 && (
               <circle
                 cx="32"
@@ -407,7 +596,6 @@ export const GameHud: React.FC<GameHudProps> = ({
               />
             )}
 
-            {/* Diamond Arcane Reticle */}
             <polygon
               points="32,20 44,32 32,44 20,32"
               fill="none"
@@ -419,7 +607,6 @@ export const GameHud: React.FC<GameHudProps> = ({
             />
             <circle cx="32" cy="32" r="2.2" fill="#fff8ee" />
 
-            {/* Crisp Gold Hit-Confirm X */}
             {hud.hitMarkerTimer > 0 && (
               <g stroke="#facc15" strokeWidth="2.2" strokeLinecap="round">
                 <line x1="21" y1="21" x2="27" y2="27" />
@@ -444,13 +631,13 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
-      {/* DESKTOP BOTTOM PERIMETER HUD (hidden in touch mode to keep mobile viewport uncluttered) */}
-      {!layoutEditorOpen && !touchEnabled && hud.phase === 'playing' && (
+      {/* DESKTOP BOTTOM PERIMETER HUD */}
+      {!layoutEditorOpen && !touchEnabled && hud.phase === 'playing' && !isSpectating && (
         <div
           dir="ltr"
           className="fixed right-0 bottom-0 left-0 z-30 flex flex-wrap items-end justify-between gap-3 p-3 sm:p-4"
         >
-          {/* Bottom-Left: Health, Mana & Defensive Skills */}
+          {/* Bottom-Left: Health, Shield, Mana & Defensive Skills */}
           <div
             style={{
               transform: `scale(${hudScale})`,
@@ -458,12 +645,14 @@ export const GameHud: React.FC<GameHudProps> = ({
             }}
             className="flex flex-col gap-2 rounded border border-[#d4a459]/35 bg-[#120e1c]/88 p-3 shadow-lg"
           >
-            {/* Health Bar */}
             <div className="w-44 sm:w-52">
               <div className="mb-0.5 flex items-center justify-between text-[10px] font-semibold tracking-wider uppercase">
                 <span className="text-[#f3c6cc]">{t.vitality}</span>
                 <span className="font-mono-num text-white">
                   {hud.hp}/{hud.maxHp}
+                  {hud.shield > 0 && (
+                    <span className="ml-1.5 text-[#67e8f9]">+{hud.shield}</span>
+                  )}
                 </span>
               </div>
               <div className="h-2.5 overflow-hidden rounded-sm bg-[#291724]">
@@ -472,9 +661,16 @@ export const GameHud: React.FC<GameHudProps> = ({
                   style={{ width: `${hpPct}%` }}
                 />
               </div>
+              {hud.shield > 0 && (
+                <div className="mt-1 h-1.5 overflow-hidden rounded-sm bg-[#0f2938]">
+                  <div
+                    className="h-full bg-[#22d3ee] transition-[width] duration-100"
+                    style={{ width: `${shieldPct}%` }}
+                  />
+                </div>
+              )}
             </div>
 
-            {/* Mana Bar */}
             <div className="w-44 sm:w-52">
               <div className="mb-0.5 flex items-center justify-between text-[10px] font-semibold tracking-wider uppercase">
                 <span className="text-[#bae6fd]">{t.arcaneMana}</span>
@@ -490,7 +686,6 @@ export const GameHud: React.FC<GameHudProps> = ({
               </div>
             </div>
 
-            {/* Skill Cooldowns (Parry Ward & Blink Dash) */}
             <div className="flex items-center gap-2 pt-0.5">
               <div
                 className={`flex items-center gap-1.5 rounded border px-2 py-1 text-[10px] font-bold uppercase ${
@@ -524,7 +719,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             </div>
           </div>
 
-          {/* Bottom-Center / Right: 3 Handcrafted Spell Slots + Live Q/E Rune Weaver */}
+          {/* Bottom-Right: 3 Handcrafted Spell Slots + Live Q/E Rune Weaver */}
           <div
             style={{
               transform: `scale(${hudScale})`,
@@ -532,7 +727,6 @@ export const GameHud: React.FC<GameHudProps> = ({
             }}
             className="pointer-events-auto mx-auto flex items-end gap-2 sm:mx-0"
           >
-            {/* Live Q/E Rune Weaver quick buttons */}
             <div className="hidden flex-col gap-1 rounded border border-[#d4a459]/30 bg-[#120e1c]/88 p-2 md:flex">
               <div className="text-[9px] font-semibold tracking-[0.12em] text-[#b4a490] uppercase">
                 {t.liveWeave}
@@ -557,7 +751,6 @@ export const GameHud: React.FC<GameHudProps> = ({
               </div>
             </div>
 
-            {/* 3 Handcrafted Quick-Cast Spell Cards */}
             {grimoire.map((rec, idx) => {
               const sp = computeSpell(rec);
               const selected = idx === hud.activeSlot;
@@ -601,15 +794,83 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
-      {/* PAUSE MODAL */}
+      {/* PAUSE MODAL (includes LAN Host Arena / Mode / Events & Team Swap controls) */}
       {hud.phase === 'paused' && !layoutEditorOpen && (
         <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-[#090710]/82 p-4">
-          <div className="w-full max-w-sm rounded-lg border border-[#d4a459]/45 bg-[#141020] p-6 text-center shadow-2xl">
+          <div className="max-h-[92vh] w-full max-w-sm overflow-y-auto rounded-lg border border-[#d4a459]/45 bg-[#141020] p-5 text-center shadow-2xl">
             <h2 className="font-display text-2xl font-bold tracking-[0.14em] text-[#f7e7c8] uppercase">
               {t.sanctumPaused}
             </h2>
             <p className="mt-1 text-xs text-[#b4a490]">{t.pauseSubtitle}</p>
-            <div className="mt-5 flex flex-col gap-2.5">
+
+            {/* LAN Host Arena / Mode / Events quick switcher */}
+            {hud.mode === 'lan' && (
+              <div className="mt-4 flex flex-col gap-2 rounded border border-[#38bdf8]/30 bg-[#10192b] p-3 text-start">
+                <div className="flex items-center justify-between text-[11px] font-bold text-[#7dd3fc]">
+                  <span className="flex items-center gap-1.5">
+                    <Wifi size={12} />
+                    {t.roomLabel} {hud.roomCode} ({hud.roster.length}/4)
+                  </span>
+                  {hud.lanMode === 'teams' && (
+                    <button
+                      type="button"
+                      onClick={onSwapLanTeam}
+                      className="rounded border border-[#38bdf8]/50 bg-[#17304d] px-2 py-0.5 text-[10px] text-white"
+                    >
+                      {t.swapTeam}
+                    </button>
+                  )}
+                </div>
+
+                {hud.isHost && (
+                  <>
+                    <div className="grid grid-cols-3 gap-1">
+                      {ARENA_ORDER.map((id) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => onUpdateLanConfig({ arenaId: id })}
+                          className={`rounded border px-1.5 py-1 text-[10px] font-bold ${
+                            hud.arenaId === id
+                              ? 'bg-[#261d3b] text-white'
+                              : 'border-white/10 bg-[#141020] text-[#b4a490]'
+                          }`}
+                          style={{
+                            borderColor: hud.arenaId === id ? ARENA_THEMES[id].accentHex : undefined,
+                          }}
+                        >
+                          {arenaLabels[id].name}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateLanConfig({
+                            lanMode: hud.lanMode === 'ffa' ? 'teams' : 'ffa',
+                          })
+                        }
+                        className="rounded border border-white/15 bg-[#1b152a] py-1 text-[10px] font-bold text-[#f3e3c6]"
+                      >
+                        {hud.lanMode === 'ffa' ? t.modeFfaFull : t.modeTeamsFull}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateLanConfig({ eventsEnabled: !hud.eventsEnabled })
+                        }
+                        className="rounded border border-white/15 bg-[#1b152a] py-1 text-[10px] font-bold text-[#fde68a]"
+                      >
+                        {hud.eventsEnabled ? t.eventsOn : t.eventsOff}
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            <div className="mt-4 flex flex-col gap-2.5">
               <button
                 type="button"
                 onClick={onResume}
@@ -676,14 +937,18 @@ export const GameHud: React.FC<GameHudProps> = ({
                 hud.roundWinner === 'player' ? 'text-[#f5c778]' : 'text-[#fb7185]'
               }`}
             >
-              {hud.roundWinner === 'player'
+              {hud.roundWinnerLabel
+                ? t.winnerBanner.replace('{name}', hud.roundWinnerLabel)
+                : hud.roundWinner === 'player'
                 ? t.sanctumClaimed
                 : hud.roundWinner === 'rival'
                 ? t.banished
                 : t.stalemate}
             </div>
             <div className="font-mono-num mt-2 text-sm text-[#dfd2c0]">
-              {t.you} {hud.playerRounds} — {hud.rivalRounds} {hud.rivalName}
+              {isTeams
+                ? `${t.teamSolarShort} ${hud.teamRounds[0]} — ${hud.teamRounds[1]} ${t.teamAstralShort}`
+                : `${t.you} ${hud.playerRounds} — ${hud.rivalRounds} ${hud.rivalName}`}
             </div>
             <div className="mt-2 text-[11px] text-[#a59684]">{t.restoringPillars}</div>
           </div>
@@ -702,10 +967,16 @@ export const GameHud: React.FC<GameHudProps> = ({
                 hud.matchWinner === 'player' ? 'text-[#f7cf86]' : 'text-[#fb7185]'
               }`}
             >
-              {hud.matchWinner === 'player' ? t.archmageVictorious : t.defeated}
+              {hud.matchWinnerLabel && hud.mode === 'lan'
+                ? t.matchChampion.replace('{name}', hud.matchWinnerLabel)
+                : hud.matchWinner === 'player'
+                ? t.archmageVictorious
+                : t.defeated}
             </h2>
             <div className="font-mono-num mt-3 text-lg font-bold text-white">
-              {hud.playerRounds} — {hud.rivalRounds}
+              {isTeams
+                ? `${t.teamSolarShort} ${hud.teamRounds[0]} — ${hud.teamRounds[1]} ${t.teamAstralShort}`
+                : `${hud.playerRounds} — ${hud.rivalRounds}`}
             </div>
 
             <div className="mt-5 grid grid-cols-2 gap-2.5 text-start">

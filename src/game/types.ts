@@ -1,8 +1,24 @@
-export type RuneType = 'ignis' | 'glacies' | 'fulgur' | 'terra';
+export type RuneType = 'ignis' | 'glacies' | 'fulgur' | 'terra' | 'umbra';
 
-export type SpellShape = 'orb' | 'lance' | 'mortar';
+export type SpellShape = 'orb' | 'lance' | 'mortar' | 'nova';
 
 export type SpellAugment = 'overcharge' | 'swiftcast' | 'siege';
+
+export type ArenaId = 'sanctum' | 'foundry' | 'glacier';
+
+export type LanMatchMode = 'ffa' | 'teams';
+
+export type GraphicsQuality = 'low' | 'medium' | 'high';
+
+export type PowerUpKind = 'overdrive' | 'aegis' | 'aether' | 'zephyr';
+
+export type ArenaEventKind =
+  | 'low_gravity'
+  | 'meteor_storm'
+  | 'mana_overcharge'
+  | 'sanctum_quake';
+
+export type HapticPattern = 'cast' | 'hit' | 'parry' | 'damage' | 'pickup' | 'quake';
 
 export interface SpellRecipe {
   id: string;
@@ -29,10 +45,13 @@ export interface ComputedSpell {
   gravity: number;
   projectileRadius: number;
   knockback: number;
+  pullForce: number;
+  lifeSteal: number;
   slowDuration: number;
   burnDamage: number;
   spawnsBastion: boolean;
   isBeamLike: boolean;
+  isNova: boolean;
 }
 
 export type DestructibleKind = 'pillar' | 'wall' | 'obelisk' | 'parapet' | 'bastion';
@@ -52,6 +71,27 @@ export interface DestructibleBlueprint {
   destroyed: boolean;
 }
 
+export interface PowerUpState {
+  id: string;
+  kind: PowerUpKind;
+  x: number;
+  y: number;
+  z: number;
+  active: boolean;
+}
+
+export interface ActiveArenaEvent {
+  kind: ArenaEventKind;
+  remaining: number;
+  duration: number;
+}
+
+export interface ActiveBuffs {
+  overdrive: number;
+  aether: number;
+  zephyr: number;
+}
+
 export type GameMode = 'solo' | 'lan';
 
 export type GamePhase =
@@ -68,19 +108,44 @@ export interface KillFeedItem {
   timestamp: number;
 }
 
+export interface HudRosterEntry {
+  id: string;
+  name: string;
+  slotIndex: number;
+  team: 0 | 1;
+  hp: number;
+  maxHp: number;
+  shield: number;
+  alive: boolean;
+  kills: number;
+  roundsWon: number;
+  isSelf: boolean;
+  isHost: boolean;
+}
+
 export interface HudSnapshot {
   phase: GamePhase;
   mode: GameMode;
+  arenaId: ArenaId;
+  lanMode: LanMatchMode;
+  eventsEnabled: boolean;
   hp: number;
   maxHp: number;
+  shield: number;
+  maxShield: number;
   mana: number;
   maxMana: number;
+  selfAlive: boolean;
+  selfTeam: 0 | 1;
+  isHost: boolean;
   rivalName: string;
   rivalHp: number;
   rivalMaxHp: number;
   rivalConnected: boolean;
   playerRounds: number;
   rivalRounds: number;
+  teamRounds: [number, number];
+  roster: HudRosterEntry[];
   roundNumber: number;
   roundsToWin: number;
   roundTimer: number;
@@ -103,6 +168,10 @@ export interface HudSnapshot {
   damageFlash: number;
   roundWinner: 'player' | 'rival' | 'draw' | null;
   matchWinner: 'player' | 'rival' | null;
+  roundWinnerLabel: string | null;
+  matchWinnerLabel: string | null;
+  activeEvent: ActiveArenaEvent | null;
+  buffs: ActiveBuffs;
   roomCode: string | null;
   pingMs: number;
   feed: KillFeedItem[];
@@ -111,6 +180,9 @@ export interface HudSnapshot {
 export interface LanRoomSummary {
   code: string;
   hostName: string;
+  arenaId: ArenaId;
+  lanMode: LanMatchMode;
+  eventsEnabled: boolean;
   players: number;
   maxPlayers: number;
   roundNumber: number;
@@ -122,6 +194,9 @@ export interface UdpDiscoveredHost {
   port: number;
   hostName: string;
   roomCode: string;
+  arenaId?: ArenaId;
+  lanMode?: LanMatchMode;
+  eventsEnabled?: boolean;
   players: number;
   maxPlayers: number;
   roundNumber: number;
@@ -138,6 +213,8 @@ export interface LanInfoResponse {
 export interface RemoteWizardState {
   id: string;
   name: string;
+  slotIndex: number;
+  team: 0 | 1;
   x: number;
   y: number;
   z: number;
@@ -145,8 +222,12 @@ export interface RemoteWizardState {
   pitch: number;
   hp: number;
   maxHp: number;
+  shield: number;
+  alive: boolean;
   warding: boolean;
   charging: number;
   activeRune: RuneType;
   roundsWon: number;
+  kills: number;
+  isHost?: boolean;
 }

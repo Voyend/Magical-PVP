@@ -56,6 +56,21 @@ export const RuneIcon: React.FC<RuneIconProps> = ({ rune, size = 18, className =
     );
   }
 
+  if (rune === 'umbra') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+        <path
+          d="M15.8 4.2A8.2 8.2 0 1 0 19.6 15.8A6.6 6.6 0 1 1 15.8 4.2Z"
+          stroke={color}
+          strokeWidth="1.8"
+          fill={color}
+          fillOpacity="0.22"
+        />
+        <circle cx="15" cy="11" r="2.2" fill={color} />
+      </svg>
+    );
+  }
+
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
       <path

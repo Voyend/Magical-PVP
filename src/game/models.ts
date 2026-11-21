@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import {
   ARENA_RADIUS,
+  ARENA_THEMES,
   INNER_DAIS_RADIUS,
   OUTER_RING_INNER,
 } from './arenaLayout';
 import { ProceduralTexturePack } from './textures';
-import { DestructibleBlueprint } from './types';
+import { ArenaId, DestructibleBlueprint, PowerUpKind } from './types';
 
 export interface WizardRig {
   root: THREE.Group;
@@ -19,8 +20,11 @@ export interface WizardRig {
   wardMat: THREE.MeshPhysicalMaterial;
   eyeMat: THREE.MeshStandardMaterial;
   robeMat: THREE.MeshStandardMaterial;
+  accentClothMat: THREE.MeshStandardMaterial;
   hpBarFill: THREE.Mesh;
+  hpBarFillMat: THREE.MeshBasicMaterial;
   hpBarGroup: THREE.Group;
+  nameSprite: THREE.Sprite;
 }
 
 export interface FirstPersonHandsRig {
@@ -46,42 +50,128 @@ export interface DestructibleVisual {
   baseY: number;
 }
 
+export interface PowerUpVisual {
+  id: string;
+  kind: PowerUpKind;
+  group: THREE.Group;
+  core: THREE.Mesh;
+  ring: THREE.Mesh;
+  baseY: number;
+}
+
+export const POWERUP_COLORS: Record<PowerUpKind, { primary: number; secondary: number; hex: string }> = {
+  overdrive: { primary: 0xf97316, secondary: 0xfef08a, hex: '#f97316' },
+  aegis: { primary: 0x38bdf8, secondary: 0xe0f2fe, hex: '#38bdf8' },
+  aether: { primary: 0xc084fc, secondary: 0xf5d0fe, hex: '#c084fc' },
+  zephyr: { primary: 0x34d399, secondary: 0xa7f3d0, hex: '#34d399' },
+};
+
+export function disposeObject3D(obj: THREE.Object3D): void {
+  obj.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (mesh.geometry) {
+      mesh.geometry.dispose();
+    }
+    const mat = mesh.material;
+    if (Array.isArray(mat)) {
+      mat.forEach((m) => {
+        const s = m as THREE.SpriteMaterial;
+        if (s.map && s.map.userData?.disposable) {
+          s.map.dispose();
+        }
+        m.dispose();
+      });
+    } else if (mat) {
+      const s = mat as THREE.SpriteMaterial;
+      if (s.map && s.map.userData?.disposable) {
+        s.map.dispose();
+      }
+      mat.dispose();
+    }
+  });
+}
+
+function createNameplateTexture(name: string, accentHex: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 56;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 256, 56);
+
+  ctx.fillStyle = 'rgba(14, 10, 22, 0.78)';
+  ctx.beginPath();
+  ctx.roundRect(14, 8, 228, 40, 8);
+  ctx.fill();
+
+  const hexStr = '#' + accentHex.toString(16).padStart(6, '0');
+  ctx.strokeStyle = hexStr;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  ctx.fillStyle = '#fff8ee';
+  ctx.font = '700 22px "Space Grotesk", "Cairo", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(name.slice(0, 14), 128, 29);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData = { disposable: true };
+  return tex;
+}
+
+export function updateWizardNameplate(rig: WizardRig, name: string, accentHex: number): void {
+  const mat = rig.nameSprite.material as THREE.SpriteMaterial;
+  if (mat.map && mat.map.userData?.disposable) {
+    mat.map.dispose();
+  }
+  mat.map = createNameplateTexture(name, accentHex);
+  mat.needsUpdate = true;
+  rig.accentClothMat.color.setHex(accentHex);
+  rig.hpBarFillMat.color.setHex(accentHex);
+}
+
 /**
- * Builds the floating hexagonal Sky-Sanctum arena + natural cliff/ruin horizon perimeter.
+ * Builds one of the 3 selectable destructible arena environments:
+ * - sanctum: Floating Hexagonal Sky Sanctum
+ * - foundry: Volcanic Obsidian Foundry with magma fissures & stone bridges
+ * - glacier: Crystalline Glacier Spire with elevated frost ridges & ice lanterns
  */
 export function buildSanctumEnvironment(
   textures: ProceduralTexturePack,
-  isSoftwareGl: boolean
+  isSoftwareGl: boolean,
+  arenaId: ArenaId = 'sanctum'
 ): { group: THREE.Group; braziers: THREE.Mesh[]; floaters: THREE.Object3D[] } {
+  const theme = ARENA_THEMES[arenaId];
   const group = new THREE.Group();
   const braziers: THREE.Mesh[] = [];
   const floaters: THREE.Object3D[] = [];
 
-  // Shared PBR materials with clear roughness/metalness contrast
   const floorMat = new THREE.MeshStandardMaterial({
     map: textures.floorAlbedo,
     bumpMap: textures.floorBump,
-    bumpScale: 0.08,
-    roughness: 0.78,
-    metalness: 0.14,
+    bumpScale: arenaId === 'glacier' ? 0.04 : 0.08,
+    color: theme.floorTint,
+    roughness: arenaId === 'glacier' ? 0.28 : arenaId === 'foundry' ? 0.86 : 0.78,
+    metalness: arenaId === 'glacier' ? 0.25 : 0.14,
   });
 
   const trimBrassMat = new THREE.MeshStandardMaterial({
-    color: 0xd4a459,
+    color: arenaId === 'glacier' ? 0xbae6fd : arenaId === 'foundry' ? 0xc26c34 : 0xd4a459,
     roughness: 0.24,
     metalness: 0.88,
   });
 
   const obsidianMat = new THREE.MeshStandardMaterial({
-    color: 0x1e1a27,
+    color: arenaId === 'glacier' ? 0x162b42 : arenaId === 'foundry' ? 0x171113 : 0x1e1a27,
     roughness: 0.42,
     metalness: 0.35,
   });
 
   const basaltMat = new THREE.MeshStandardMaterial({
-    color: 0x2b2533,
+    color: arenaId === 'glacier' ? 0x223b59 : arenaId === 'foundry' ? 0x261717 : 0x2b2533,
     map: textures.stoneAlbedo,
-    roughness: 0.92,
+    roughness: arenaId === 'glacier' ? 0.55 : 0.92,
     metalness: 0.06,
   });
 
@@ -89,56 +179,133 @@ export function buildSanctumEnvironment(
     map: textures.stoneAlbedo,
     bumpMap: textures.stoneBump,
     bumpScale: 0.12,
-    color: 0xb7a392,
-    roughness: 0.86,
-    metalness: 0.05,
+    color: theme.stoneTint,
+    roughness: arenaId === 'glacier' ? 0.32 : 0.86,
+    metalness: arenaId === 'glacier' ? 0.22 : 0.05,
   });
 
-  // 1. Main Hexagonal Sanctum Platform (grounded top at y = 0)
+  // 1. Main Hexagonal Platform (grounded top at y = 0)
   const mainSlabGeo = new THREE.CylinderGeometry(ARENA_RADIUS + 1.4, ARENA_RADIUS - 3.2, 6.5, 6);
   const mainSlab = new THREE.Mesh(mainSlabGeo, floorMat);
   mainSlab.position.y = -3.25;
   mainSlab.receiveShadow = true;
   group.add(mainSlab);
 
-  // Under-island tapered rocky spire
   const underRockGeo = new THREE.ConeGeometry(ARENA_RADIUS - 2.6, 22, 7);
   const underRock = new THREE.Mesh(underRockGeo, basaltMat);
   underRock.rotation.x = Math.PI;
   underRock.position.y = -17.4;
   group.add(underRock);
 
-  // 2. Central Raised Rune Dais (y = 0 to 0.32)
-  const daisGeo = new THREE.CylinderGeometry(INNER_DAIS_RADIUS - 0.2, INNER_DAIS_RADIUS + 0.55, 0.32, 6);
-  const dais = new THREE.Mesh(daisGeo, floorMat);
-  dais.position.y = 0.16;
-  dais.receiveShadow = true;
-  group.add(dais);
-
-  // Glowing brass & arcane inlaid rune ring on central dais (offset +0.025 to avoid z-fighting)
-  const runeRingGeo = new THREE.RingGeometry(INNER_DAIS_RADIUS - 1.5, INNER_DAIS_RADIUS - 1.15, 6);
   const runeRingMat = new THREE.MeshStandardMaterial({
-    color: 0xe6b96c,
-    emissive: 0xd98a2b,
-    emissiveIntensity: 0.65,
+    color: arenaId === 'glacier' ? 0x93c5fd : 0xe6b96c,
+    emissive: theme.runeRingEmissive,
+    emissiveIntensity: 0.85,
     roughness: 0.3,
     metalness: 0.8,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
-  const runeRing = new THREE.Mesh(runeRingGeo, runeRingMat);
-  runeRing.rotation.x = -Math.PI / 2;
-  runeRing.position.y = 0.34;
-  group.add(runeRing);
 
-  const centerSealGeo = new THREE.RingGeometry(2.1, 2.45, 24);
-  const centerSeal = new THREE.Mesh(centerSealGeo, runeRingMat);
+  if (arenaId === 'foundry') {
+    // Central raised volcanic anvil platform (+0.65m)
+    const anvil = new THREE.Mesh(new THREE.CylinderGeometry(6.8, 7.6, 0.65, 8), obsidianMat);
+    anvil.position.y = 0.325;
+    anvil.receiveShadow = true;
+    group.add(anvil);
+
+    // 4 Radial Stone Causeway Bridges (+0.24m)
+    const bridgeGeoX = new THREE.BoxGeometry(34, 0.24, 6.6);
+    const bridgeX = new THREE.Mesh(bridgeGeoX, floorMat);
+    bridgeX.position.y = 0.12;
+    bridgeX.receiveShadow = true;
+    group.add(bridgeX);
+
+    const bridgeGeoZ = new THREE.BoxGeometry(6.6, 0.24, 34);
+    const bridgeZ = new THREE.Mesh(bridgeGeoZ, floorMat);
+    bridgeZ.position.y = 0.12;
+    bridgeZ.receiveShadow = true;
+    group.add(bridgeZ);
+
+    // Glowing magma fissure strips recessed between causeways
+    const magmaMat = new THREE.MeshStandardMaterial({
+      color: 0xff5a1f,
+      emissive: 0xff4500,
+      emissiveIntensity: 1.75,
+      roughness: 0.4,
+    });
+    const quadCoords: Array<[number, number]> = [
+      [-9.5, -9.5],
+      [9.5, -9.5],
+      [-9.5, 9.5],
+      [9.5, 9.5],
+    ];
+    for (const [qx, qz] of quadCoords) {
+      const strip = new THREE.Mesh(new THREE.RingGeometry(2.1, 2.75, 8), magmaMat);
+      strip.rotation.x = -Math.PI / 2;
+      strip.position.set(qx, 0.03, qz);
+      group.add(strip);
+    }
+
+    const anvilRing = new THREE.Mesh(new THREE.RingGeometry(4.6, 5.2, 8), runeRingMat);
+    anvilRing.rotation.x = -Math.PI / 2;
+    anvilRing.position.y = 0.67;
+    group.add(anvilRing);
+  } else if (arenaId === 'glacier') {
+    // Frozen Central Mirror Court (+0.18m)
+    const mirrorMat = new THREE.MeshStandardMaterial({
+      color: 0xbae6fd,
+      emissive: 0x0c4a6e,
+      emissiveIntensity: 0.35,
+      roughness: 0.12,
+      metalness: 0.65,
+    });
+    const mirror = new THREE.Mesh(new THREE.CylinderGeometry(8.3, 8.7, 0.18, 12), mirrorMat);
+    mirror.position.y = 0.09;
+    mirror.receiveShadow = true;
+    group.add(mirror);
+
+    // Twin elevated snow/ice ridges flanking West & East (+0.78m)
+    const ridgeGeo = new THREE.BoxGeometry(6.4, 0.78, 19.6);
+    const leftRidge = new THREE.Mesh(ridgeGeo, sandstoneMat);
+    leftRidge.position.set(-14.4, 0.39, 0);
+    leftRidge.receiveShadow = true;
+    group.add(leftRidge);
+
+    const rightRidge = new THREE.Mesh(ridgeGeo, sandstoneMat);
+    rightRidge.position.set(14.4, 0.39, 0);
+    rightRidge.receiveShadow = true;
+    group.add(rightRidge);
+
+    const frostRing = new THREE.Mesh(new THREE.RingGeometry(6.4, 6.8, 12), runeRingMat);
+    frostRing.rotation.x = -Math.PI / 2;
+    frostRing.position.y = 0.2;
+    group.add(frostRing);
+  } else {
+    // Classic Sky Sanctum Dais (+0.32m)
+    const daisGeo = new THREE.CylinderGeometry(INNER_DAIS_RADIUS - 0.2, INNER_DAIS_RADIUS + 0.55, 0.32, 6);
+    const dais = new THREE.Mesh(daisGeo, floorMat);
+    dais.position.y = 0.16;
+    dais.receiveShadow = true;
+    group.add(dais);
+
+    const runeRing = new THREE.Mesh(
+      new THREE.RingGeometry(INNER_DAIS_RADIUS - 1.5, INNER_DAIS_RADIUS - 1.15, 6),
+      runeRingMat
+    );
+    runeRing.rotation.x = -Math.PI / 2;
+    runeRing.position.y = 0.34;
+    group.add(runeRing);
+  }
+
+  const centerSeal = new THREE.Mesh(new THREE.RingGeometry(2.1, 2.45, 24), runeRingMat);
   centerSeal.rotation.x = -Math.PI / 2;
-  centerSeal.position.y = 0.342;
+  centerSeal.position.y = arenaId === 'foundry' ? 0.675 : arenaId === 'glacier' ? 0.205 : 0.342;
   group.add(centerSeal);
 
-  // 3. Outer Promenade Raised Terrace Ring (y = 0 to 0.52)
+  // 3. Outer Promenade Raised Terrace Ring
+  const outerHeight = arenaId === 'foundry' ? 0.72 : arenaId === 'glacier' ? 0.44 : 0.52;
   const outerShape = new THREE.Shape();
   for (let i = 0; i < 6; i++) {
     const a = (i * Math.PI) / 3 + Math.PI / 6;
@@ -161,7 +328,7 @@ export function buildSanctumEnvironment(
   outerShape.holes.push(innerHole);
 
   const promenadeGeo = new THREE.ExtrudeGeometry(outerShape, {
-    depth: 0.52,
+    depth: outerHeight,
     bevelEnabled: true,
     bevelThickness: 0.08,
     bevelSize: 0.14,
@@ -169,20 +336,19 @@ export function buildSanctumEnvironment(
   });
   promenadeGeo.rotateX(Math.PI / 2);
   const promenade = new THREE.Mesh(promenadeGeo, floorMat);
-  promenade.position.y = 0.52;
+  promenade.position.y = outerHeight;
   promenade.receiveShadow = true;
   group.add(promenade);
 
-  // 4. Perimeter Stone Rim Curbs + 6 Ornate Corner Braziers (open sky sightlines!)
+  // 4. Perimeter Curbs + 6 Corner Braziers / Ice Lanterns
   for (let i = 0; i < 6; i++) {
     const a1 = (i * Math.PI) / 3 + Math.PI / 6;
     const a2 = ((i + 1) * Math.PI) / 3 + Math.PI / 6;
     const vx = Math.cos(a1) * (ARENA_RADIUS - 0.5);
     const vz = Math.sin(a1) * (ARENA_RADIUS - 0.5);
 
-    // Composite Corner Brazier Pedestal (4 parts)
     const brazierGroup = new THREE.Group();
-    brazierGroup.position.set(vx, 0.52, vz);
+    brazierGroup.position.set(vx, outerHeight, vz);
 
     const basePlinth = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.15, 0.7, 6), obsidianMat);
     basePlinth.position.y = 0.35;
@@ -200,10 +366,10 @@ export function buildSanctumEnvironment(
     brazierGroup.add(brassBowl);
 
     const emberCoreMat = new THREE.MeshStandardMaterial({
-      color: 0xff9b3d,
-      emissive: 0xff5a1f,
-      emissiveIntensity: 2.2,
-      roughness: 0.3,
+      color: arenaId === 'glacier' ? 0xe0f2fe : 0xff9b3d,
+      emissive: theme.brazierEmissive,
+      emissiveIntensity: 2.3,
+      roughness: 0.25,
     });
     const emberCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.52, 1), emberCoreMat);
     emberCore.position.y = 2.45;
@@ -212,18 +378,14 @@ export function buildSanctumEnvironment(
 
     group.add(brazierGroup);
 
-    // Low decorative scalloped edge curb between vertices (height 0.75m so horizon stays wide open)
     const midX = (Math.cos(a1) + Math.cos(a2)) * 0.5 * (ARENA_RADIUS - 0.25);
     const midZ = (Math.sin(a1) + Math.sin(a2)) * 0.5 * (ARENA_RADIUS - 0.25);
     const sideLen = Math.hypot(
       (Math.cos(a2) - Math.cos(a1)) * (ARENA_RADIUS - 0.25),
       (Math.sin(a2) - Math.sin(a1)) * (ARENA_RADIUS - 0.25)
     );
-    const curb = new THREE.Mesh(
-      new THREE.BoxGeometry(sideLen - 2.4, 0.65, 0.85),
-      sandstoneMat
-    );
-    curb.position.set(midX, 0.84, midZ);
+    const curb = new THREE.Mesh(new THREE.BoxGeometry(sideLen - 2.4, 0.65, 0.85), sandstoneMat);
+    curb.position.set(midX, outerHeight + 0.32, midZ);
     curb.rotation.y = -Math.atan2(
       Math.sin(a2) - Math.sin(a1),
       Math.cos(a2) - Math.cos(a1)
@@ -233,8 +395,11 @@ export function buildSanctumEnvironment(
     group.add(curb);
   }
 
-  // 5. Natural Outdoor Horizon: Instanced Jagged Basalt Cliff Crags & Distant Floating Sanctum Ruins
-  const rockGeo = new THREE.DodecahedronGeometry(1, 0);
+  // 5. Distant Horizon Cliffs / Volcanic Spires / Icebergs
+  const rockGeo =
+    arenaId === 'glacier'
+      ? new THREE.ConeGeometry(1.1, 2.8, 5)
+      : new THREE.DodecahedronGeometry(1, 0);
   const cragCount = 44;
   const crags = new THREE.InstancedMesh(rockGeo, basaltMat, cragCount);
   const dummy = new THREE.Object3D();
@@ -242,20 +407,30 @@ export function buildSanctumEnvironment(
   for (let i = 0; i < cragCount; i++) {
     const ang = (i / cragCount) * Math.PI * 2 + (i % 3) * 0.08;
     const dist = ARENA_RADIUS + 11 + (i % 5) * 9.5;
-    const h = 4 + (i % 7) * 3.8;
+    const h = 4.5 + (i % 7) * 4.2;
     const w = 3.5 + (i % 4) * 2.2;
     dummy.position.set(
       Math.cos(ang) * dist,
       -9 + (i % 4) * 3.2,
       Math.sin(ang) * dist
     );
-    dummy.rotation.set((i % 3) * 0.25, ang * 1.7, ((i + 1) % 3) * 0.2);
+    dummy.rotation.set(
+      arenaId === 'glacier' ? 0 : (i % 3) * 0.25,
+      ang * 1.7,
+      arenaId === 'glacier' ? (i % 2 === 0 ? 0.08 : -0.08) : ((i + 1) % 3) * 0.2
+    );
     dummy.scale.set(w, h, w * 0.85);
     dummy.updateMatrix();
     crags.setMatrixAt(i, dummy.matrix);
 
     const shade = 0.72 + (i % 5) * 0.08;
-    tint.setRGB(shade, shade * 0.94, shade * 1.05);
+    if (arenaId === 'foundry') {
+      tint.setRGB(shade * 1.15, shade * 0.72, shade * 0.65);
+    } else if (arenaId === 'glacier') {
+      tint.setRGB(shade * 0.82, shade * 1.05, shade * 1.25);
+    } else {
+      tint.setRGB(shade, shade * 0.94, shade * 1.05);
+    }
     crags.setColorAt(i, tint);
   }
   crags.instanceMatrix.needsUpdate = true;
@@ -263,7 +438,7 @@ export function buildSanctumEnvironment(
   crags.computeBoundingSphere();
   group.add(crags);
 
-  // 6. Distant Floating Shattered Aqueduct Arches & Monoliths (composite 3-part silhouettes)
+  // 6. Distant Floating Landmark Arches / Spires
   for (let i = 0; i < 6; i++) {
     const ang = (i * Math.PI) / 3 + 0.12;
     const dist = 56 + (i % 2) * 14;
@@ -287,9 +462,9 @@ export function buildSanctumEnvironment(
     const crystalBeacon = new THREE.Mesh(
       new THREE.OctahedronGeometry(1.5, 0),
       new THREE.MeshStandardMaterial({
-        color: 0x67e8f9,
-        emissive: 0x38bdf8,
-        emissiveIntensity: 1.4,
+        color: arenaId === 'foundry' ? 0xfdba74 : 0x67e8f9,
+        emissive: theme.brazierEmissive,
+        emissiveIntensity: 1.5,
         roughness: 0.2,
         metalness: 0.5,
       })
@@ -301,12 +476,12 @@ export function buildSanctumEnvironment(
     floaters.push(archGroup);
   }
 
-  // 7. Distant Horizon Glow Sea / Cloud Mist Floor far below the floating sanctum
+  // 7. Distant Abyss / Lava Sea / Frozen Sea below
   const abyssGeo = new THREE.CircleGeometry(240, 32);
   const abyssMat = new THREE.MeshBasicMaterial({
-    color: 0x221b30,
+    color: theme.abyssColor,
     transparent: true,
-    opacity: 0.85,
+    opacity: arenaId === 'foundry' ? 0.94 : 0.85,
   });
   const abyss = new THREE.Mesh(abyssGeo, abyssMat);
   abyss.rotation.x = -Math.PI / 2;
@@ -322,8 +497,10 @@ export function buildSanctumEnvironment(
 export function buildDestructibleBlockMesh(
   bp: DestructibleBlueprint,
   textures: ProceduralTexturePack,
-  isSoftwareGl: boolean
+  isSoftwareGl: boolean,
+  arenaId: ArenaId = 'sanctum'
 ): DestructibleVisual {
+  const theme = ARENA_THEMES[arenaId];
   const group = new THREE.Group();
   group.position.set(bp.x, bp.y, bp.z);
   group.rotation.y = bp.rotY;
@@ -334,23 +511,23 @@ export function buildDestructibleBlockMesh(
   const mainMaterial = new THREE.MeshStandardMaterial({
     map: isObelisk ? textures.crystalAlbedo : textures.stoneAlbedo,
     bumpMap: textures.stoneBump,
-    bumpScale: isObelisk ? 0.04 : 0.14,
-    color: isBastion ? 0xd29c54 : isObelisk ? 0x99e9ff : 0xb5a394,
-    emissive: new THREE.Color(isObelisk ? 0x1b6ca8 : 0xff6422),
+    bumpScale: isObelisk ? 0.04 : arenaId === 'glacier' ? 0.07 : 0.14,
+    color: isBastion ? theme.bastionTint : isObelisk ? theme.obeliskTint : theme.stoneTint,
+    emissive: new THREE.Color(isObelisk ? theme.obeliskEmissive : arenaId === 'glacier' ? 0x38bdf8 : 0xff6422),
     emissiveMap: isObelisk ? null : textures.crackedEmissive,
-    emissiveIntensity: isObelisk ? 0.75 : 0.0,
-    roughness: isObelisk ? 0.22 : 0.84,
-    metalness: isObelisk ? 0.45 : 0.08,
+    emissiveIntensity: isObelisk ? 0.78 : 0.0,
+    roughness: isObelisk ? 0.22 : arenaId === 'glacier' ? 0.28 : 0.84,
+    metalness: isObelisk ? 0.45 : arenaId === 'glacier' ? 0.22 : 0.08,
   });
 
   const brassTrimMat = new THREE.MeshStandardMaterial({
-    color: 0xcfa054,
+    color: arenaId === 'glacier' ? 0x93c5fd : arenaId === 'foundry' ? 0xd97706 : 0xcfa054,
     roughness: 0.26,
     metalness: 0.86,
   });
 
   const darkCapMat = new THREE.MeshStandardMaterial({
-    color: 0x26202e,
+    color: arenaId === 'glacier' ? 0x1e3a5f : 0x26202e,
     roughness: 0.55,
     metalness: 0.25,
   });
@@ -358,9 +535,9 @@ export function buildDestructibleBlockMesh(
   let crystalRing: THREE.Mesh | undefined;
 
   if (bp.kind === 'pillar') {
-    // Composite fluted column drum (3 distinct parts)
+    const sides = arenaId === 'glacier' ? 6 : 10;
     const shaft = new THREE.Mesh(
-      new THREE.CylinderGeometry(bp.width * 0.43, bp.width * 0.46, bp.height - 0.28, 10),
+      new THREE.CylinderGeometry(bp.width * 0.43, bp.width * 0.46, bp.height - 0.28, sides),
       mainMaterial
     );
     shaft.position.y = bp.height * 0.5;
@@ -383,11 +560,7 @@ export function buildDestructibleBlockMesh(
     upperCapital.position.y = bp.height - 0.1;
     group.add(upperCapital);
   } else if (bp.kind === 'obelisk') {
-    // Composite Mana Obelisk (pedestal + faceted crystal spire + floating rune halo)
-    const plinth = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.68, 0.9, 0.75, 6),
-      darkCapMat
-    );
+    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.9, 0.75, 6), darkCapMat);
     plinth.position.y = 0.375;
     plinth.castShadow = !isSoftwareGl;
     plinth.receiveShadow = true;
@@ -405,14 +578,10 @@ export function buildDestructibleBlockMesh(
     tip.position.y = bp.height - 0.05;
     group.add(tip);
 
-    crystalRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.82, 0.06, 8, 20),
-      brassTrimMat
-    );
+    crystalRing = new THREE.Mesh(new THREE.TorusGeometry(0.82, 0.06, 8, 20), brassTrimMat);
     crystalRing.position.y = bp.height * 0.62;
     group.add(crystalRing);
   } else {
-    // Wall, Parapet, or Conjured Terra Bastion (body + beveled top cap + side brass clamps)
     const body = new THREE.Mesh(
       new THREE.BoxGeometry(bp.width, bp.height - 0.18, bp.depth),
       mainMaterial
@@ -456,18 +625,83 @@ export function buildDestructibleBlockMesh(
 }
 
 /**
- * Composite 10-part Rival Wizard 3D Avatar with telegraphed casting orb, ward dome, and grounded contact shadow.
+ * Floating 3D Power-Up Relic Pedestal + Rotating Crystal Model.
+ */
+export function buildPowerUpRelicMesh(
+  id: string,
+  kind: PowerUpKind,
+  x: number,
+  y: number,
+  z: number
+): PowerUpVisual {
+  const palette = POWERUP_COLORS[kind];
+  const group = new THREE.Group();
+  group.position.set(x, y, z);
+
+  // Glowing floor rune ring
+  const padRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.85, 1.12, 18),
+    new THREE.MeshBasicMaterial({
+      color: palette.primary,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  padRing.rotation.x = -Math.PI / 2;
+  padRing.position.y = 0.05;
+  group.add(padRing);
+
+  // Inner floating crystal core
+  const coreGeo =
+    kind === 'aegis'
+      ? new THREE.OctahedronGeometry(0.46, 0)
+      : kind === 'overdrive'
+      ? new THREE.IcosahedronGeometry(0.44, 0)
+      : kind === 'aether'
+      ? new THREE.ConeGeometry(0.38, 0.92, 6)
+      : new THREE.DodecahedronGeometry(0.42, 0);
+
+  const coreMat = new THREE.MeshStandardMaterial({
+    color: palette.secondary,
+    emissive: palette.primary,
+    emissiveIntensity: 2.2,
+    roughness: 0.15,
+    metalness: 0.45,
+  });
+  const core = new THREE.Mesh(coreGeo, coreMat);
+  core.position.y = 1.35;
+  group.add(core);
+
+  // Orbiting arcane halo ring
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(0.68, 0.05, 8, 20),
+    new THREE.MeshBasicMaterial({
+      color: palette.secondary,
+      transparent: true,
+      opacity: 0.85,
+    })
+  );
+  ring.position.y = 1.35;
+  group.add(ring);
+
+  return { id, kind, group, core, ring, baseY: y };
+}
+
+/**
+ * Composite 10-part Wizard 3D Avatar with floating nameplate, team/accent colors, charge orb, and ward dome.
  */
 export function buildWizardRig(
   textures: ProceduralTexturePack,
   isSoftwareGl: boolean,
-  accentHex = 0xe11d48
+  accentHex = 0xe11d48,
+  nameLabel = 'Wizard'
 ): WizardRig {
   const root = new THREE.Group();
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
 
-  // 1. Grounded Contact Shadow
   const shadowPlane = new THREE.Mesh(
     new THREE.PlaneGeometry(1.9, 1.9),
     new THREE.MeshBasicMaterial({
@@ -481,7 +715,6 @@ export function buildWizardRig(
   shadowPlane.position.y = 0.03;
   root.add(shadowPlane);
 
-  // Materials with clear roughness/metalness contrast
   const robeMat = new THREE.MeshStandardMaterial({
     color: 0x241d35,
     roughness: 0.86,
@@ -490,8 +723,8 @@ export function buildWizardRig(
 
   const accentClothMat = new THREE.MeshStandardMaterial({
     color: accentHex,
-    roughness: 0.68,
-    metalness: 0.16,
+    roughness: 0.64,
+    metalness: 0.18,
   });
 
   const brassMat = new THREE.MeshStandardMaterial({
@@ -500,7 +733,6 @@ export function buildWizardRig(
     metalness: 0.9,
   });
 
-  // 2. Sculpted Robe Silhouette (LatheGeometry, bottom-center grounded at y=0)
   const robePoints = [
     new THREE.Vector2(0.58, 0.04),
     new THREE.Vector2(0.46, 0.55),
@@ -513,7 +745,6 @@ export function buildWizardRig(
   robe.receiveShadow = true;
   bodyGroup.add(robe);
 
-  // 3. Flared Crimson/Accent Mantle & Waist Sash
   const mantle = new THREE.Mesh(
     new THREE.CylinderGeometry(0.28, 0.56, 0.52, 10, 1, true),
     accentClothMat
@@ -527,7 +758,6 @@ export function buildWizardRig(
   belt.position.y = 1.04;
   bodyGroup.add(belt);
 
-  // 4. Sculpted Brass Pauldrons
   const pauldronGeo = new THREE.BoxGeometry(0.28, 0.16, 0.34);
   const leftPauldron = new THREE.Mesh(pauldronGeo, brassMat);
   leftPauldron.position.set(-0.44, 1.54, 0);
@@ -539,7 +769,6 @@ export function buildWizardRig(
   rightPauldron.rotation.z = -0.28;
   bodyGroup.add(rightPauldron);
 
-  // 5. Arcane Hood + Shadowed Face + Glowing Eyes
   const hoodGroup = new THREE.Group();
   hoodGroup.position.set(0, 1.72, 0);
   const cowl = new THREE.Mesh(new THREE.ConeGeometry(0.33, 0.56, 8), robeMat);
@@ -570,12 +799,10 @@ export function buildWizardRig(
   hoodGroup.add(rightEye);
   bodyGroup.add(hoodGroup);
 
-  // 6. Floating Arcane Brass Halo behind shoulders
   const halo = new THREE.Mesh(new THREE.TorusGeometry(0.54, 0.032, 8, 24), brassMat);
   halo.position.set(0, 1.76, -0.26);
   bodyGroup.add(halo);
 
-  // 7. Hovering Dual Gauntlet Hands
   const buildHand = (side: -1 | 1) => {
     const h = new THREE.Group();
     h.position.set(side * 0.55, 1.25, 0.34);
@@ -599,7 +826,6 @@ export function buildWizardRig(
   const rightHand = buildHand(1);
   bodyGroup.add(leftHand, rightHand);
 
-  // 8. Telegraphed Windup Spell Charge Orb (grows in front of wizard before firing!)
   const chargeOrbMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     emissive: 0xff642e,
@@ -613,7 +839,6 @@ export function buildWizardRig(
   chargeOrb.visible = false;
   bodyGroup.add(chargeOrb);
 
-  // 9. Hexagonal Arcane Ward Shield (visible when rival is parrying/warding)
   const wardMat = new THREE.MeshPhysicalMaterial({
     color: 0x7dd3fc,
     emissive: 0x38bdf8,
@@ -630,7 +855,7 @@ export function buildWizardRig(
   wardMesh.visible = false;
   bodyGroup.add(wardMesh);
 
-  // 10. Floating Diegetic Health Bar above wizard head
+  // Floating Diegetic Health Bar + Nameplate
   const hpBarGroup = new THREE.Group();
   hpBarGroup.position.set(0, 2.52, 0);
   const bgMesh = new THREE.Mesh(
@@ -639,13 +864,22 @@ export function buildWizardRig(
   );
   hpBarGroup.add(bgMesh);
 
-  const hpBarFill = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.1, 0.08),
-    new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide })
-  );
+  const hpBarFillMat = new THREE.MeshBasicMaterial({ color: accentHex, side: THREE.DoubleSide });
+  const hpBarFill = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.08), hpBarFillMat);
   hpBarFill.position.z = 0.005;
   hpBarGroup.add(hpBarFill);
   root.add(hpBarGroup);
+
+  const nameSprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: createNameplateTexture(nameLabel, accentHex),
+      transparent: true,
+      depthWrite: false,
+    })
+  );
+  nameSprite.position.set(0, 2.86, 0);
+  nameSprite.scale.set(1.65, 0.36, 1);
+  root.add(nameSprite);
 
   return {
     root,
@@ -659,8 +893,11 @@ export function buildWizardRig(
     wardMat,
     eyeMat,
     robeMat,
+    accentClothMat,
     hpBarFill,
+    hpBarFillMat,
     hpBarGroup,
+    nameSprite,
   };
 }
 
@@ -701,23 +938,19 @@ export function buildFirstPersonHands(): FirstPersonHandsRig {
     g.position.set(side * 0.44, -0.34, -0.68);
     g.rotation.set(0.24, side * -0.26, side * 0.16);
 
-    // Forearm bracer
     const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.088, 0.36, 8), obsidianMat);
     sleeve.rotation.x = Math.PI / 2;
     sleeve.position.z = 0.16;
     g.add(sleeve);
 
-    // Gold cuff ring
     const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.078, 0.015, 8, 16), goldMat);
     cuff.position.z = 0.04;
     g.add(cuff);
 
-    // Palm & sculpted knuckle guard
     const palm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.055, 0.14), obsidianMat);
     palm.position.set(0, 0.01, -0.06);
     g.add(palm);
 
-    // Sculpted arcane fingers (3 distinct tapered claws)
     for (let f = -1; f <= 1; f++) {
       const finger = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.024, 0.11), goldMat);
       finger.position.set(f * 0.036, 0.025 + (f === 0 ? 0.01 : 0), -0.155);
@@ -725,12 +958,10 @@ export function buildFirstPersonHands(): FirstPersonHandsRig {
       g.add(finger);
     }
 
-    // Floating rune gem hovering above palm
     const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.042, 0), gemMat);
     gem.position.set(side * -0.05, 0.08, -0.11);
     g.add(gem);
 
-    // Orbiting miniature brass rune ring around wrist
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.008, 6, 20), goldMat);
     ring.position.set(0, 0.02, -0.03);
     g.add(ring);
@@ -742,7 +973,6 @@ export function buildFirstPersonHands(): FirstPersonHandsRig {
   const right = buildGauntlet(1, rightGemMat);
   root.add(left.g, right.g);
 
-  // Central Spellweaving Charge Core between hands
   const chargeCoreMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     emissive: 0xff642e,
@@ -756,7 +986,6 @@ export function buildFirstPersonHands(): FirstPersonHandsRig {
   chargeCore.visible = false;
   root.add(chargeCore);
 
-  // Translucent Hexagonal First-Person Ward Barrier
   const wardMat = new THREE.MeshPhysicalMaterial({
     color: 0xbae6fd,
     emissive: 0x38bdf8,
