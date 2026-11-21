@@ -1,14 +1,14 @@
 import * as THREE from 'three';
 
 export interface ProceduralTexturePack {
-  floorAlbedo: THREE.CanvasTexture;
-  floorBump: THREE.CanvasTexture;
-  stoneAlbedo: THREE.CanvasTexture;
-  stoneBump: THREE.CanvasTexture;
-  crackedEmissive: THREE.CanvasTexture;
-  crystalAlbedo: THREE.CanvasTexture;
-  contactShadow: THREE.CanvasTexture;
-  particleGlow: THREE.CanvasTexture;
+  floorAlbedo: THREE.Texture;
+  floorBump: THREE.Texture;
+  stoneAlbedo: THREE.Texture;
+  stoneBump: THREE.Texture;
+  crackedEmissive: THREE.Texture;
+  crystalAlbedo: THREE.Texture;
+  contactShadow: THREE.Texture;
+  particleGlow: THREE.Texture;
   dispose: () => void;
 }
 

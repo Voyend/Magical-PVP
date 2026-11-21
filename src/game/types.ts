@@ -20,6 +20,22 @@ export type ArenaEventKind =
 
 export type HapticPattern = 'cast' | 'hit' | 'parry' | 'damage' | 'pickup' | 'quake';
 
+export type LoadingStage =
+  | 'init'
+  | 'textures'
+  | 'environment'
+  | 'arena_data'
+  | 'destructibles'
+  | 'shaders';
+
+export interface LoadingProgress {
+  active: boolean;
+  isInitial: boolean;
+  arenaId: ArenaId;
+  progress: number; // 0..100
+  stage: LoadingStage;
+}
+
 export interface SpellRecipe {
   id: string;
   runeA: RuneType;

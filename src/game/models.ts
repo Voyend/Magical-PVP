@@ -69,19 +69,20 @@ export const POWERUP_COLORS: Record<PowerUpKind, { primary: number; secondary: n
 export function disposeObject3D(obj: THREE.Object3D): void {
   obj.traverse((child) => {
     const mesh = child as THREE.Mesh;
-    if (mesh.geometry) {
+    if (mesh.geometry && !mesh.geometry.userData?.shared) {
       mesh.geometry.dispose();
     }
     const mat = mesh.material;
     if (Array.isArray(mat)) {
       mat.forEach((m) => {
+        if (m.userData?.shared) return;
         const s = m as THREE.SpriteMaterial;
         if (s.map && s.map.userData?.disposable) {
           s.map.dispose();
         }
         m.dispose();
       });
-    } else if (mat) {
+    } else if (mat && !mat.userData?.shared) {
       const s = mat as THREE.SpriteMaterial;
       if (s.map && s.map.userData?.disposable) {
         s.map.dispose();
@@ -89,6 +90,37 @@ export function disposeObject3D(obj: THREE.Object3D): void {
       mat.dispose();
     }
   });
+}
+
+export interface DestructibleSharedMaterials {
+  brassTrimMat: THREE.MeshStandardMaterial;
+  darkCapMat: THREE.MeshStandardMaterial;
+  dispose: () => void;
+}
+
+export function createDestructibleSharedMaterials(arenaId: ArenaId): DestructibleSharedMaterials {
+  const brassTrimMat = new THREE.MeshStandardMaterial({
+    color: arenaId === 'glacier' ? 0x93c5fd : arenaId === 'foundry' ? 0xd97706 : 0xcfa054,
+    roughness: 0.26,
+    metalness: 0.86,
+  });
+  brassTrimMat.userData = { shared: true };
+
+  const darkCapMat = new THREE.MeshStandardMaterial({
+    color: arenaId === 'glacier' ? 0x1e3a5f : 0x26202e,
+    roughness: 0.55,
+    metalness: 0.25,
+  });
+  darkCapMat.userData = { shared: true };
+
+  return {
+    brassTrimMat,
+    darkCapMat,
+    dispose: () => {
+      brassTrimMat.dispose();
+      darkCapMat.dispose();
+    },
+  };
 }
 
 function createNameplateTexture(name: string, accentHex: number): THREE.CanvasTexture {
@@ -140,7 +172,12 @@ export function updateWizardNameplate(rig: WizardRig, name: string, accentHex: n
 export function buildSanctumEnvironment(
   textures: ProceduralTexturePack,
   isSoftwareGl: boolean,
-  arenaId: ArenaId = 'sanctum'
+  arenaId: ArenaId = 'sanctum',
+  precomputedCrags?: {
+    count: number;
+    matrices: Float32Array;
+    colors: Float32Array;
+  }
 ): { group: THREE.Group; braziers: THREE.Mesh[]; floaters: THREE.Object3D[] } {
   const theme = ARENA_THEMES[arenaId];
   const group = new THREE.Group();
@@ -400,38 +437,52 @@ export function buildSanctumEnvironment(
     arenaId === 'glacier'
       ? new THREE.ConeGeometry(1.1, 2.8, 5)
       : new THREE.DodecahedronGeometry(1, 0);
-  const cragCount = 44;
+  const cragCount =
+    precomputedCrags && precomputedCrags.count > 0 ? precomputedCrags.count : 44;
   const crags = new THREE.InstancedMesh(rockGeo, basaltMat, cragCount);
-  const dummy = new THREE.Object3D();
-  const tint = new THREE.Color();
-  for (let i = 0; i < cragCount; i++) {
-    const ang = (i / cragCount) * Math.PI * 2 + (i % 3) * 0.08;
-    const dist = ARENA_RADIUS + 11 + (i % 5) * 9.5;
-    const h = 4.5 + (i % 7) * 4.2;
-    const w = 3.5 + (i % 4) * 2.2;
-    dummy.position.set(
-      Math.cos(ang) * dist,
-      -9 + (i % 4) * 3.2,
-      Math.sin(ang) * dist
+  if (
+    precomputedCrags &&
+    precomputedCrags.count > 0 &&
+    precomputedCrags.matrices.length === cragCount * 16 &&
+    precomputedCrags.colors.length === cragCount * 3
+  ) {
+    (crags.instanceMatrix.array as Float32Array).set(precomputedCrags.matrices);
+    crags.instanceColor = new THREE.InstancedBufferAttribute(
+      new Float32Array(precomputedCrags.colors),
+      3
     );
-    dummy.rotation.set(
-      arenaId === 'glacier' ? 0 : (i % 3) * 0.25,
-      ang * 1.7,
-      arenaId === 'glacier' ? (i % 2 === 0 ? 0.08 : -0.08) : ((i + 1) % 3) * 0.2
-    );
-    dummy.scale.set(w, h, w * 0.85);
-    dummy.updateMatrix();
-    crags.setMatrixAt(i, dummy.matrix);
+  } else {
+    const dummy = new THREE.Object3D();
+    const tint = new THREE.Color();
+    for (let i = 0; i < cragCount; i++) {
+      const ang = (i / cragCount) * Math.PI * 2 + (i % 3) * 0.08;
+      const dist = ARENA_RADIUS + 11 + (i % 5) * 9.5;
+      const h = 4.5 + (i % 7) * 4.2;
+      const w = 3.5 + (i % 4) * 2.2;
+      dummy.position.set(
+        Math.cos(ang) * dist,
+        -9 + (i % 4) * 3.2,
+        Math.sin(ang) * dist
+      );
+      dummy.rotation.set(
+        arenaId === 'glacier' ? 0 : (i % 3) * 0.25,
+        ang * 1.7,
+        arenaId === 'glacier' ? (i % 2 === 0 ? 0.08 : -0.08) : ((i + 1) % 3) * 0.2
+      );
+      dummy.scale.set(w, h, w * 0.85);
+      dummy.updateMatrix();
+      crags.setMatrixAt(i, dummy.matrix);
 
-    const shade = 0.72 + (i % 5) * 0.08;
-    if (arenaId === 'foundry') {
-      tint.setRGB(shade * 1.15, shade * 0.72, shade * 0.65);
-    } else if (arenaId === 'glacier') {
-      tint.setRGB(shade * 0.82, shade * 1.05, shade * 1.25);
-    } else {
-      tint.setRGB(shade, shade * 0.94, shade * 1.05);
+      const shade = 0.72 + (i % 5) * 0.08;
+      if (arenaId === 'foundry') {
+        tint.setRGB(shade * 1.15, shade * 0.72, shade * 0.65);
+      } else if (arenaId === 'glacier') {
+        tint.setRGB(shade * 0.82, shade * 1.05, shade * 1.25);
+      } else {
+        tint.setRGB(shade, shade * 0.94, shade * 1.05);
+      }
+      crags.setColorAt(i, tint);
     }
-    crags.setColorAt(i, tint);
   }
   crags.instanceMatrix.needsUpdate = true;
   if (crags.instanceColor) crags.instanceColor.needsUpdate = true;
@@ -498,7 +549,8 @@ export function buildDestructibleBlockMesh(
   bp: DestructibleBlueprint,
   textures: ProceduralTexturePack,
   isSoftwareGl: boolean,
-  arenaId: ArenaId = 'sanctum'
+  arenaId: ArenaId = 'sanctum',
+  sharedMats?: DestructibleSharedMaterials
 ): DestructibleVisual {
   const theme = ARENA_THEMES[arenaId];
   const group = new THREE.Group();
@@ -520,17 +572,21 @@ export function buildDestructibleBlockMesh(
     metalness: isObelisk ? 0.45 : arenaId === 'glacier' ? 0.22 : 0.08,
   });
 
-  const brassTrimMat = new THREE.MeshStandardMaterial({
-    color: arenaId === 'glacier' ? 0x93c5fd : arenaId === 'foundry' ? 0xd97706 : 0xcfa054,
-    roughness: 0.26,
-    metalness: 0.86,
-  });
+  const brassTrimMat =
+    sharedMats?.brassTrimMat ??
+    new THREE.MeshStandardMaterial({
+      color: arenaId === 'glacier' ? 0x93c5fd : arenaId === 'foundry' ? 0xd97706 : 0xcfa054,
+      roughness: 0.26,
+      metalness: 0.86,
+    });
 
-  const darkCapMat = new THREE.MeshStandardMaterial({
-    color: arenaId === 'glacier' ? 0x1e3a5f : 0x26202e,
-    roughness: 0.55,
-    metalness: 0.25,
-  });
+  const darkCapMat =
+    sharedMats?.darkCapMat ??
+    new THREE.MeshStandardMaterial({
+      color: arenaId === 'glacier' ? 0x1e3a5f : 0x26202e,
+      roughness: 0.55,
+      metalness: 0.25,
+    });
 
   let crystalRing: THREE.Mesh | undefined;
 

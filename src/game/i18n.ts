@@ -53,11 +53,21 @@ export const STRINGS = {
     controls: 'Controls',
     languageToggle: 'العربية',
     arenaSelectLabel: 'Select Arena',
-    touchHint: 'Drag anywhere to aim · Hold Cast to charge & aim · Tap Controls above to customize',
+    touchHint: 'Drag empty area to aim · Hold Cast to charge · Tap Controls above to customize',
     desktopHint:
       'WASD Move · LMB Cast (Hold Charge) · RMB / F Parry · Shift Blink · 1–3 Spells · Q/E Weave · Esc Pause',
     muteAudio: 'Mute audio',
     unmuteAudio: 'Unmute audio',
+
+    // Async Resource Loading
+    loadingTitle: 'Entering Sanctum',
+    loadingArena: 'Loading {arena}',
+    loadingStageInit: 'Awakening Arcane Renderer...',
+    loadingStageTextures: 'Forging Stone & Rune Textures...',
+    loadingStageEnvironment: 'Sculpting Floating Architecture...',
+    loadingStageArenaData: 'Mapping Destructible Cover...',
+    loadingStageDestructibles: 'Raising Sanctum Pillars...',
+    loadingStageShaders: 'Igniting Spell Shaders...',
 
     // HUD
     you: 'YOU',
@@ -219,11 +229,21 @@ export const STRINGS = {
     controls: 'التحكم',
     languageToggle: 'English',
     arenaSelectLabel: 'اختر الساحة',
-    touchHint: 'اسحب في أي مكان للتصويب · اضغط مطولاً على الإلقاء للشحن · خصص الأزرار من التحكم',
+    touchHint: 'اسحب المساحة الفارغة للتصويب · اضغط مطولاً على الإلقاء للشحن · خصص الأزرار من التحكم',
     desktopHint:
       'WASD حركة · زر الفأرة الأيسر إلقاء · الأيمن/F صد · Shift انتقال · 1–3 تعاويذ · Q/E نسج · Esc إيقاف',
     muteAudio: 'كتم الصوت',
     unmuteAudio: 'تشغيل الصوت',
+
+    // Async Resource Loading
+    loadingTitle: 'جاري دخول الملاذ',
+    loadingArena: 'جاري تحميل {arena}',
+    loadingStageInit: 'تجهيز محرك الرسوميات...',
+    loadingStageTextures: 'توليد خامات الحجر والرون...',
+    loadingStageEnvironment: 'بناء الساحة العائمة...',
+    loadingStageArenaData: 'تخطيط الأعمدة والتحصينات...',
+    loadingStageDestructibles: 'رفع الأعمدة القابلة للتدمير...',
+    loadingStageShaders: 'تجهيز مؤثرات التعاويذ...',
 
     // HUD
     you: 'أنت',

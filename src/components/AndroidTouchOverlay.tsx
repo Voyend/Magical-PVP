@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { Shield, Wind, ArrowUp, Flame, Move } from 'lucide-react';
 import { ControlSlotId, ControlsSettings } from '../game/controlsLayout';
 import { CONTROL_LABELS_I18N, Language, STRINGS } from '../game/i18n';
@@ -53,18 +53,17 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
   const joyBaseRef = useRef<HTMLDivElement | null>(null);
   const joyKnobRef = useRef<HTMLDivElement | null>(null);
 
+  // Strict touch ownership:
+  // - claimedPointersRef tracks every pointerId that landed on a button or joystick
+  // - lookPointerId tracks the SINGLE active finger controlling the camera
+  const claimedPointersRef = useRef<Set<number>>(new Set());
   const joyPointerId = useRef<number | null>(null);
   const joyOrigin = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const lookPointerId = useRef<number | null>(null);
   const lookOrigin = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const lookLast = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const lookEngaged = useRef<boolean>(false);
-
-  // Cast button can ALSO drag-aim while holding to charge (with radial deadzone)
   const castPointerId = useRef<number | null>(null);
-  const castOrigin = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-  const castLast = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-  const castEngaged = useRef<boolean>(false);
 
   // Edit mode drag tracking
   const dragControlRef = useRef<{
@@ -75,22 +74,127 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
   // Keep latest callbacks & deadzone in refs so native DOM listeners never churn
   const onLookRef = useRef(onLook);
   const onMoveRef = useRef(onMove);
+  const onCastReleaseRef = useRef(onCastRelease);
   const editModeRef = useRef(editMode);
   const deadzoneRef = useRef(settings.lookDeadzone);
   onLookRef.current = onLook;
   onMoveRef.current = onMove;
+  onCastReleaseRef.current = onCastRelease;
   editModeRef.current = editMode;
   deadzoneRef.current = settings.lookDeadzone;
 
-  // Native PointerEvents on look surface with getCoalescedEvents() + radial touch-down deadzone
+  const resetJoystickVisualAndInput = useCallback(() => {
+    if (joyPointerId.current !== null) {
+      claimedPointersRef.current.delete(joyPointerId.current);
+      joyPointerId.current = null;
+    }
+    if (joyKnobRef.current) {
+      joyKnobRef.current.style.transform = 'translate3d(0px, 0px, 0)';
+    }
+    onMoveRef.current(0, 0);
+  }, []);
+
+  const resetAllActiveTouches = useCallback(() => {
+    resetJoystickVisualAndInput();
+    lookPointerId.current = null;
+    lookEngaged.current = false;
+    if (castPointerId.current !== null) {
+      claimedPointersRef.current.delete(castPointerId.current);
+      castPointerId.current = null;
+      onCastReleaseRef.current();
+    }
+    claimedPointersRef.current.clear();
+  }, [resetJoystickVisualAndInput]);
+
+  // Mark a touch landing on any UI control button as consumed so camera look ignores it completely
+  const claimButtonPointer = (e: React.PointerEvent<HTMLElement>) => {
+    e.stopPropagation();
+    e.preventDefault();
+    claimedPointersRef.current.add(e.pointerId);
+    // If this pointer somehow matched lookPointerId, drop camera control immediately
+    if (lookPointerId.current === e.pointerId) {
+      lookPointerId.current = null;
+      lookEngaged.current = false;
+    }
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if capture is unavailable
+    }
+  };
+
+  const releaseButtonPointer = (e: React.PointerEvent<HTMLElement>) => {
+    e.stopPropagation();
+    claimedPointersRef.current.delete(e.pointerId);
+  };
+
+  // Global safety net: release leaked pointers on window pointerup/cancel/blur/visibilitychange
+  // and always clear movement when the overlay unmounts (e.g. round end / spectator / pause)
+  useEffect(() => {
+    const handleGlobalUp = (e: PointerEvent) => {
+      claimedPointersRef.current.delete(e.pointerId);
+      if (joyPointerId.current === e.pointerId) {
+        resetJoystickVisualAndInput();
+      }
+      if (lookPointerId.current === e.pointerId) {
+        lookPointerId.current = null;
+        lookEngaged.current = false;
+      }
+      if (castPointerId.current === e.pointerId) {
+        castPointerId.current = null;
+        onCastReleaseRef.current();
+      }
+    };
+
+    const handleBlurOrHide = () => {
+      resetAllActiveTouches();
+    };
+
+    const handleVisibility = () => {
+      if (document.hidden) {
+        resetAllActiveTouches();
+      }
+    };
+
+    window.addEventListener('pointerup', handleGlobalUp);
+    window.addEventListener('pointercancel', handleGlobalUp);
+    window.addEventListener('blur', handleBlurOrHide);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      window.removeEventListener('pointerup', handleGlobalUp);
+      window.removeEventListener('pointercancel', handleGlobalUp);
+      window.removeEventListener('blur', handleBlurOrHide);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      resetAllActiveTouches();
+    };
+  }, [resetAllActiveTouches, resetJoystickVisualAndInput]);
+
+  // Reset joystick & touches whenever round changes, phase leaves 'playing', player dies, or edit mode toggles
+  useEffect(() => {
+    resetAllActiveTouches();
+  }, [editMode, hud.phase, hud.roundNumber, hud.selfAlive, resetAllActiveTouches]);
+
+  // Native PointerEvents on look surface with single-finger touch index + claimed-pointer exclusion
   useEffect(() => {
     const el = lookSurfaceRef.current;
     if (!el) return;
 
     const handleDown = (e: PointerEvent) => {
       if (editModeRef.current) return;
+      // Only accept direct touches on the empty look area (never bubbled from buttons)
+      if (e.target !== el) return;
+      // Never hijack a finger that landed on a button or the joystick
+      if (claimedPointersRef.current.has(e.pointerId)) return;
+      // Enforce single-finger camera control: ignore secondary fingers while one controls camera
       if (lookPointerId.current !== null) return;
-      el.setPointerCapture(e.pointerId);
+
+      e.preventDefault();
+      try {
+        el.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
       lookPointerId.current = e.pointerId;
       lookOrigin.current = { x: e.clientX, y: e.clientY };
       lookLast.current = { x: e.clientX, y: e.clientY };
@@ -100,6 +204,7 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
     const handleMove = (e: PointerEvent) => {
       if (editModeRef.current) return;
       if (lookPointerId.current !== e.pointerId) return;
+      if (claimedPointersRef.current.has(e.pointerId)) return;
 
       const events =
         typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
@@ -144,14 +249,16 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
     el.addEventListener('pointermove', handleMove);
     el.addEventListener('pointerup', handleUp);
     el.addEventListener('pointercancel', handleUp);
+    el.addEventListener('lostpointercapture', handleUp);
 
     return () => {
       el.removeEventListener('pointerdown', handleDown);
       el.removeEventListener('pointermove', handleMove);
       el.removeEventListener('pointerup', handleUp);
       el.removeEventListener('pointercancel', handleUp);
+      el.removeEventListener('lostpointercapture', handleUp);
     };
-  }, []);
+  }, [editMode]);
 
   // Native PointerEvents on movement joystick (updates knob DOM transform directly, zero React re-renders)
   useEffect(() => {
@@ -180,9 +287,15 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
 
     const handleDown = (e: PointerEvent) => {
       if (editModeRef.current) return;
-      if (joyPointerId.current !== null) return;
       e.stopPropagation();
-      base.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      claimedPointersRef.current.add(e.pointerId);
+      if (joyPointerId.current !== null) return;
+      try {
+        base.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
       joyPointerId.current = e.pointerId;
       const rect = base.getBoundingClientRect();
       joyOrigin.current = {
@@ -195,45 +308,31 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
     const handleMove = (e: PointerEvent) => {
       if (editModeRef.current) return;
       if (joyPointerId.current !== e.pointerId) return;
+      e.stopPropagation();
       updateKnob(e.clientX, e.clientY);
     };
 
     const handleUp = (e: PointerEvent) => {
+      claimedPointersRef.current.delete(e.pointerId);
       if (joyPointerId.current !== e.pointerId) return;
-      joyPointerId.current = null;
-      if (joyKnobRef.current) {
-        joyKnobRef.current.style.transform = 'translate3d(0px, 0px, 0)';
-      }
-      onMoveRef.current(0, 0);
+      e.stopPropagation();
+      resetJoystickVisualAndInput();
     };
 
     base.addEventListener('pointerdown', handleDown);
     base.addEventListener('pointermove', handleMove);
     base.addEventListener('pointerup', handleUp);
     base.addEventListener('pointercancel', handleUp);
+    base.addEventListener('lostpointercapture', handleUp);
 
     return () => {
       base.removeEventListener('pointerdown', handleDown);
       base.removeEventListener('pointermove', handleMove);
       base.removeEventListener('pointerup', handleUp);
       base.removeEventListener('pointercancel', handleUp);
+      base.removeEventListener('lostpointercapture', handleUp);
     };
-  }, []);
-
-  // Reset stick if entering edit mode
-  useEffect(() => {
-    if (editMode) {
-      joyPointerId.current = null;
-      lookPointerId.current = null;
-      castPointerId.current = null;
-      lookEngaged.current = false;
-      castEngaged.current = false;
-      onMove(0, 0);
-      if (joyKnobRef.current) {
-        joyKnobRef.current.style.transform = 'translate3d(0px, 0px, 0)';
-      }
-    }
-  }, [editMode, onMove]);
+  }, [resetJoystickVisualAndInput]);
 
   const startEditDrag = (id: ControlSlotId, e: React.PointerEvent<HTMLElement>) => {
     if (!editMode) return;
@@ -302,7 +401,7 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
         editMode ? 'z-40' : 'z-20'
       }`}
     >
-      {/* Full-viewport unobstructed drag-to-aim look surface behind controls */}
+      {/* Full-viewport single-finger drag-to-aim look surface behind controls */}
       {!editMode && (
         <div
           ref={lookSurfaceRef}
@@ -323,11 +422,11 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
         {renderEditTag('joystick')}
         <div
           ref={joyKnobRef}
-          className="h-12 w-12 rounded-full border-2 border-[#f0c77c] bg-[#2a1f3f]/90 shadow-lg will-change-transform"
+          className="pointer-events-none h-12 w-12 rounded-full border-2 border-[#f0c77c] bg-[#2a1f3f]/90 shadow-lg will-change-transform"
         />
       </div>
 
-      {/* 2. CAST / CHARGE BUTTON (supports drag-aim while holding to charge with deadzone!) */}
+      {/* 2. CAST / CHARGE BUTTON (consumes touch strictly — dragging while holding never moves camera) */}
       <button
         type="button"
         style={wrapStyle('cast')}
@@ -336,12 +435,9 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
             startEditDrag('cast', e);
             return;
           }
-          e.stopPropagation();
-          e.currentTarget.setPointerCapture(e.pointerId);
+          claimButtonPointer(e);
+          if (castPointerId.current !== null) return;
           castPointerId.current = e.pointerId;
-          castOrigin.current = { x: e.clientX, y: e.clientY };
-          castLast.current = { x: e.clientX, y: e.clientY };
-          castEngaged.current = settings.lookDeadzone <= 0;
           onCastStart();
         }}
         onPointerMove={(e) => {
@@ -349,46 +445,16 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
             moveEditDrag('cast', e);
             return;
           }
-          if (castPointerId.current !== e.pointerId) return;
-          const native = e.nativeEvent;
-          const coalesced =
-            typeof native.getCoalescedEvents === 'function'
-              ? native.getCoalescedEvents()
-              : [native];
-          const list = coalesced.length > 0 ? coalesced : [native];
-          const dz = Math.max(settings.lookDeadzone, 3);
-          let dx = 0;
-          let dy = 0;
-          for (let i = 0; i < list.length; i++) {
-            const pt = list[i];
-            if (!castEngaged.current) {
-              const dist = Math.hypot(
-                pt.clientX - castOrigin.current.x,
-                pt.clientY - castOrigin.current.y
-              );
-              if (dist < dz) continue;
-              castEngaged.current = true;
-              castLast.current = { x: pt.clientX, y: pt.clientY };
-              continue;
-            }
-            dx += pt.clientX - castLast.current.x;
-            dy += pt.clientY - castLast.current.y;
-            castLast.current.x = pt.clientX;
-            castLast.current.y = pt.clientY;
-          }
-          if (dx !== 0 || dy !== 0) {
-            onLook(dx, dy);
-          }
+          e.stopPropagation();
         }}
         onPointerUp={(e) => {
           if (editMode) {
             endEditDrag('cast', e);
             return;
           }
+          releaseButtonPointer(e);
           if (castPointerId.current !== e.pointerId) return;
-          e.stopPropagation();
           castPointerId.current = null;
-          castEngaged.current = false;
           onCastRelease();
         }}
         onPointerCancel={(e) => {
@@ -396,17 +462,24 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
             endEditDrag('cast', e);
             return;
           }
+          releaseButtonPointer(e);
           if (castPointerId.current !== e.pointerId) return;
           castPointerId.current = null;
-          castEngaged.current = false;
+          onCastRelease();
+        }}
+        onLostPointerCapture={(e) => {
+          if (editMode) return;
+          releaseButtonPointer(e);
+          if (castPointerId.current !== e.pointerId) return;
+          castPointerId.current = null;
           onCastRelease();
         }}
         className={`pointer-events-auto fixed flex h-[74px] w-[74px] touch-none flex-col items-center justify-center rounded-full border-2 border-[#f5c778] bg-[#b8471c]/90 text-white shadow-[0_4px_18px_rgba(184,71,28,0.5)] ${editRingClass('cast')}`}
         aria-label={controlLabels.cast}
       >
         {renderEditTag('cast')}
-        <Flame size={23} />
-        <span className="font-display mt-0.5 text-[9px] font-bold tracking-wider uppercase">
+        <Flame size={23} className="pointer-events-none" />
+        <span className="pointer-events-none font-display mt-0.5 text-[9px] font-bold tracking-wider uppercase">
           {t.castLabel}
         </span>
       </button>
@@ -420,12 +493,33 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
             startEditDrag('ward', e);
             return;
           }
-          e.stopPropagation();
+          claimButtonPointer(e);
           onWard();
         }}
-        onPointerMove={(e) => moveEditDrag('ward', e)}
-        onPointerUp={(e) => endEditDrag('ward', e)}
-        onPointerCancel={(e) => endEditDrag('ward', e)}
+        onPointerMove={(e) => {
+          if (editMode) {
+            moveEditDrag('ward', e);
+            return;
+          }
+          e.stopPropagation();
+        }}
+        onPointerUp={(e) => {
+          if (editMode) {
+            endEditDrag('ward', e);
+            return;
+          }
+          releaseButtonPointer(e);
+        }}
+        onPointerCancel={(e) => {
+          if (editMode) {
+            endEditDrag('ward', e);
+            return;
+          }
+          releaseButtonPointer(e);
+        }}
+        onLostPointerCapture={(e) => {
+          if (!editMode) releaseButtonPointer(e);
+        }}
         className={`pointer-events-auto fixed flex h-[60px] w-[60px] touch-none flex-col items-center justify-center rounded-full border-2 text-[9px] font-bold uppercase ${
           hud.wardActive
             ? 'border-[#facc15] bg-[#3f3112]/90 text-[#fef08a]'
@@ -436,8 +530,8 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
         aria-label={controlLabels.ward}
       >
         {renderEditTag('ward')}
-        <Shield size={18} />
-        <span className="font-mono-num mt-0.5">
+        <Shield size={18} className="pointer-events-none" />
+        <span className="pointer-events-none font-mono-num mt-0.5">
           {hud.wardCooldown > 0 ? hud.wardCooldown.toFixed(1) : t.parryLabel}
         </span>
       </button>
@@ -451,12 +545,33 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
             startEditDrag('blink', e);
             return;
           }
-          e.stopPropagation();
+          claimButtonPointer(e);
           onBlink();
         }}
-        onPointerMove={(e) => moveEditDrag('blink', e)}
-        onPointerUp={(e) => endEditDrag('blink', e)}
-        onPointerCancel={(e) => endEditDrag('blink', e)}
+        onPointerMove={(e) => {
+          if (editMode) {
+            moveEditDrag('blink', e);
+            return;
+          }
+          e.stopPropagation();
+        }}
+        onPointerUp={(e) => {
+          if (editMode) {
+            endEditDrag('blink', e);
+            return;
+          }
+          releaseButtonPointer(e);
+        }}
+        onPointerCancel={(e) => {
+          if (editMode) {
+            endEditDrag('blink', e);
+            return;
+          }
+          releaseButtonPointer(e);
+        }}
+        onLostPointerCapture={(e) => {
+          if (!editMode) releaseButtonPointer(e);
+        }}
         className={`pointer-events-auto fixed flex h-[54px] w-[54px] touch-none flex-col items-center justify-center rounded-full border text-[9px] font-bold ${
           hud.blinkCooldown > 0
             ? 'border-white/20 bg-[#141020]/70 text-[#8c7f72]'
@@ -465,9 +580,9 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
         aria-label={controlLabels.blink}
       >
         {renderEditTag('blink')}
-        <Wind size={17} />
+        <Wind size={17} className="pointer-events-none" />
         {hud.blinkCooldown > 0 && (
-          <span className="font-mono-num text-[9px]">
+          <span className="pointer-events-none font-mono-num text-[9px]">
             {hud.blinkCooldown.toFixed(1)}
           </span>
         )}
@@ -482,26 +597,74 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
             startEditDrag('jump', e);
             return;
           }
-          e.stopPropagation();
+          claimButtonPointer(e);
           onJump();
         }}
-        onPointerMove={(e) => moveEditDrag('jump', e)}
-        onPointerUp={(e) => endEditDrag('jump', e)}
-        onPointerCancel={(e) => endEditDrag('jump', e)}
+        onPointerMove={(e) => {
+          if (editMode) {
+            moveEditDrag('jump', e);
+            return;
+          }
+          e.stopPropagation();
+        }}
+        onPointerUp={(e) => {
+          if (editMode) {
+            endEditDrag('jump', e);
+            return;
+          }
+          releaseButtonPointer(e);
+        }}
+        onPointerCancel={(e) => {
+          if (editMode) {
+            endEditDrag('jump', e);
+            return;
+          }
+          releaseButtonPointer(e);
+        }}
+        onLostPointerCapture={(e) => {
+          if (!editMode) releaseButtonPointer(e);
+        }}
         className={`pointer-events-auto fixed flex h-[52px] w-[52px] touch-none items-center justify-center rounded-full border border-[#d4a459]/55 bg-[#161124]/85 text-[#f3e3c6] ${editRingClass('jump')}`}
         aria-label={controlLabels.jump}
       >
         {renderEditTag('jump')}
-        <ArrowUp size={19} />
+        <ArrowUp size={19} className="pointer-events-none" />
       </button>
 
       {/* 6. COMPACT MOVABLE 3-SPELL QUICK BAR */}
       <div
         style={wrapStyle('spells')}
-        onPointerDown={(e) => startEditDrag('spells', e)}
-        onPointerMove={(e) => moveEditDrag('spells', e)}
-        onPointerUp={(e) => endEditDrag('spells', e)}
-        onPointerCancel={(e) => endEditDrag('spells', e)}
+        onPointerDown={(e) => {
+          if (editMode) {
+            startEditDrag('spells', e);
+            return;
+          }
+          claimButtonPointer(e);
+        }}
+        onPointerMove={(e) => {
+          if (editMode) {
+            moveEditDrag('spells', e);
+            return;
+          }
+          e.stopPropagation();
+        }}
+        onPointerUp={(e) => {
+          if (editMode) {
+            endEditDrag('spells', e);
+            return;
+          }
+          releaseButtonPointer(e);
+        }}
+        onPointerCancel={(e) => {
+          if (editMode) {
+            endEditDrag('spells', e);
+            return;
+          }
+          releaseButtonPointer(e);
+        }}
+        onLostPointerCapture={(e) => {
+          if (!editMode) releaseButtonPointer(e);
+        }}
         className={`pointer-events-auto fixed flex touch-none items-center gap-1.5 rounded-md border border-[#d4a459]/35 bg-[#120e1c]/82 p-1.5 ${editRingClass('spells')}`}
       >
         {renderEditTag('spells')}
@@ -515,24 +678,36 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
               type="button"
               onPointerDown={(e) => {
                 if (editMode) return;
-                e.stopPropagation();
+                claimButtonPointer(e);
                 onSelectSlot(idx);
               }}
-              className={`relative flex h-12 w-16 flex-col items-center justify-center overflow-hidden rounded border px-1 text-center ${
+              onPointerMove={(e) => {
+                if (!editMode) e.stopPropagation();
+              }}
+              onPointerUp={(e) => {
+                if (!editMode) releaseButtonPointer(e);
+              }}
+              onPointerCancel={(e) => {
+                if (!editMode) releaseButtonPointer(e);
+              }}
+              onLostPointerCapture={(e) => {
+                if (!editMode) releaseButtonPointer(e);
+              }}
+              className={`relative flex h-12 w-16 touch-none flex-col items-center justify-center overflow-hidden rounded border px-1 text-center ${
                 selected
                   ? 'border-[#f0c77c] bg-[#241b3b]'
                   : 'border-white/15 bg-[#181326]/90'
               }`}
             >
-              <div className="flex items-center gap-0.5">
+              <div className="pointer-events-none flex items-center gap-0.5">
                 <RuneIcon rune={rec.runeA} size={13} />
                 <RuneIcon rune={rec.runeB} size={13} />
               </div>
-              <span className="mt-0.5 w-full truncate text-[9px] font-bold text-[#f4eadc]">
+              <span className="pointer-events-none mt-0.5 w-full truncate text-[9px] font-bold text-[#f4eadc]">
                 {sp.name.split(' ')[0]}
               </span>
               {cd > 0 && !editMode && (
-                <div className="font-mono-num absolute inset-0 flex items-center justify-center bg-[#0d0a14]/78 text-[10px] font-bold text-[#f5c778]">
+                <div className="pointer-events-none font-mono-num absolute inset-0 flex items-center justify-center bg-[#0d0a14]/78 text-[10px] font-bold text-[#f5c778]">
                   {cd.toFixed(1)}
                 </div>
               )}
@@ -544,10 +719,37 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
       {/* 7. COMPACT MOVABLE RUNE WEAVER PILL */}
       <div
         style={wrapStyle('weave')}
-        onPointerDown={(e) => startEditDrag('weave', e)}
-        onPointerMove={(e) => moveEditDrag('weave', e)}
-        onPointerUp={(e) => endEditDrag('weave', e)}
-        onPointerCancel={(e) => endEditDrag('weave', e)}
+        onPointerDown={(e) => {
+          if (editMode) {
+            startEditDrag('weave', e);
+            return;
+          }
+          claimButtonPointer(e);
+        }}
+        onPointerMove={(e) => {
+          if (editMode) {
+            moveEditDrag('weave', e);
+            return;
+          }
+          e.stopPropagation();
+        }}
+        onPointerUp={(e) => {
+          if (editMode) {
+            endEditDrag('weave', e);
+            return;
+          }
+          releaseButtonPointer(e);
+        }}
+        onPointerCancel={(e) => {
+          if (editMode) {
+            endEditDrag('weave', e);
+            return;
+          }
+          releaseButtonPointer(e);
+        }}
+        onLostPointerCapture={(e) => {
+          if (!editMode) releaseButtonPointer(e);
+        }}
         className={`pointer-events-auto fixed flex touch-none items-center gap-1 rounded-md border border-[#d4a459]/35 bg-[#120e1c]/82 p-1 ${editRingClass('weave')}`}
       >
         {renderEditTag('weave')}
@@ -555,10 +757,22 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
           type="button"
           onPointerDown={(e) => {
             if (editMode) return;
-            e.stopPropagation();
+            claimButtonPointer(e);
             onCycleWeave('left');
           }}
-          className="flex h-9 w-9 items-center justify-center rounded border border-white/15 bg-[#1d162e]"
+          onPointerMove={(e) => {
+            if (!editMode) e.stopPropagation();
+          }}
+          onPointerUp={(e) => {
+            if (!editMode) releaseButtonPointer(e);
+          }}
+          onPointerCancel={(e) => {
+            if (!editMode) releaseButtonPointer(e);
+          }}
+          onLostPointerCapture={(e) => {
+            if (!editMode) releaseButtonPointer(e);
+          }}
+          className="flex h-9 w-9 touch-none items-center justify-center rounded border border-white/15 bg-[#1d162e]"
           aria-label="Cycle left hand rune"
         >
           <RuneIcon rune={hud.weaveRunes[0]} size={16} />
@@ -567,10 +781,22 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
           type="button"
           onPointerDown={(e) => {
             if (editMode) return;
-            e.stopPropagation();
+            claimButtonPointer(e);
             onCycleWeave('right');
           }}
-          className="flex h-9 w-9 items-center justify-center rounded border border-white/15 bg-[#1d162e]"
+          onPointerMove={(e) => {
+            if (!editMode) e.stopPropagation();
+          }}
+          onPointerUp={(e) => {
+            if (!editMode) releaseButtonPointer(e);
+          }}
+          onPointerCancel={(e) => {
+            if (!editMode) releaseButtonPointer(e);
+          }}
+          onLostPointerCapture={(e) => {
+            if (!editMode) releaseButtonPointer(e);
+          }}
+          className="flex h-9 w-9 touch-none items-center justify-center rounded border border-white/15 bg-[#1d162e]"
           aria-label="Cycle right hand rune"
         >
           <RuneIcon rune={hud.weaveRunes[1]} size={16} />

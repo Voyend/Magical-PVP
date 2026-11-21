@@ -51231,19 +51231,42 @@ var POWERUP_COLORS = {
 function disposeObject3D(obj) {
 	obj.traverse((child) => {
 		const mesh = child;
-		if (mesh.geometry) mesh.geometry.dispose();
+		if (mesh.geometry && !mesh.geometry.userData?.shared) mesh.geometry.dispose();
 		const mat = mesh.material;
 		if (Array.isArray(mat)) mat.forEach((m) => {
+			if (m.userData?.shared) return;
 			const s = m;
 			if (s.map && s.map.userData?.disposable) s.map.dispose();
 			m.dispose();
 		});
-		else if (mat) {
+		else if (mat && !mat.userData?.shared) {
 			const s = mat;
 			if (s.map && s.map.userData?.disposable) s.map.dispose();
 			mat.dispose();
 		}
 	});
+}
+function createDestructibleSharedMaterials(arenaId) {
+	const brassTrimMat = new MeshStandardMaterial({
+		color: arenaId === "glacier" ? 9684477 : arenaId === "foundry" ? 14251782 : 13606996,
+		roughness: .26,
+		metalness: .86
+	});
+	brassTrimMat.userData = { shared: true };
+	const darkCapMat = new MeshStandardMaterial({
+		color: arenaId === "glacier" ? 1981023 : 2498606,
+		roughness: .55,
+		metalness: .25
+	});
+	darkCapMat.userData = { shared: true };
+	return {
+		brassTrimMat,
+		darkCapMat,
+		dispose: () => {
+			brassTrimMat.dispose();
+			darkCapMat.dispose();
+		}
+	};
 }
 function createNameplateTexture(name, accentHex) {
 	const c = document.createElement("canvas");
@@ -51282,7 +51305,7 @@ function updateWizardNameplate(rig, name, accentHex) {
 * - foundry: Volcanic Obsidian Foundry with magma fissures & stone bridges
 * - glacier: Crystalline Glacier Spire with elevated frost ridges & ice lanterns
 */
-function buildSanctumEnvironment(textures, isSoftwareGl, arenaId = "sanctum") {
+function buildSanctumEnvironment(textures, isSoftwareGl, arenaId = "sanctum", precomputedCrags) {
 	const theme = ARENA_THEMES[arenaId];
 	const group = new Group();
 	const braziers = [];
@@ -51482,25 +51505,30 @@ function buildSanctumEnvironment(textures, isSoftwareGl, arenaId = "sanctum") {
 		group.add(curb);
 	}
 	const rockGeo = arenaId === "glacier" ? new ConeGeometry(1.1, 2.8, 5) : new DodecahedronGeometry(1, 0);
-	const cragCount = 44;
+	const cragCount = precomputedCrags && precomputedCrags.count > 0 ? precomputedCrags.count : 44;
 	const crags = new InstancedMesh(rockGeo, basaltMat, cragCount);
-	const dummy = new Object3D();
-	const tint = new Color();
-	for (let i = 0; i < cragCount; i++) {
-		const ang = i / cragCount * Math.PI * 2 + i % 3 * .08;
-		const dist = ARENA_RADIUS + 11 + i % 5 * 9.5;
-		const h = 4.5 + i % 7 * 4.2;
-		const w = 3.5 + i % 4 * 2.2;
-		dummy.position.set(Math.cos(ang) * dist, -9 + i % 4 * 3.2, Math.sin(ang) * dist);
-		dummy.rotation.set(arenaId === "glacier" ? 0 : i % 3 * .25, ang * 1.7, arenaId === "glacier" ? i % 2 === 0 ? .08 : -.08 : (i + 1) % 3 * .2);
-		dummy.scale.set(w, h, w * .85);
-		dummy.updateMatrix();
-		crags.setMatrixAt(i, dummy.matrix);
-		const shade = .72 + i % 5 * .08;
-		if (arenaId === "foundry") tint.setRGB(shade * 1.15, shade * .72, shade * .65);
-		else if (arenaId === "glacier") tint.setRGB(shade * .82, shade * 1.05, shade * 1.25);
-		else tint.setRGB(shade, shade * .94, shade * 1.05);
-		crags.setColorAt(i, tint);
+	if (precomputedCrags && precomputedCrags.count > 0 && precomputedCrags.matrices.length === cragCount * 16 && precomputedCrags.colors.length === cragCount * 3) {
+		crags.instanceMatrix.array.set(precomputedCrags.matrices);
+		crags.instanceColor = new InstancedBufferAttribute(new Float32Array(precomputedCrags.colors), 3);
+	} else {
+		const dummy = new Object3D();
+		const tint = new Color();
+		for (let i = 0; i < cragCount; i++) {
+			const ang = i / cragCount * Math.PI * 2 + i % 3 * .08;
+			const dist = ARENA_RADIUS + 11 + i % 5 * 9.5;
+			const h = 4.5 + i % 7 * 4.2;
+			const w = 3.5 + i % 4 * 2.2;
+			dummy.position.set(Math.cos(ang) * dist, -9 + i % 4 * 3.2, Math.sin(ang) * dist);
+			dummy.rotation.set(arenaId === "glacier" ? 0 : i % 3 * .25, ang * 1.7, arenaId === "glacier" ? i % 2 === 0 ? .08 : -.08 : (i + 1) % 3 * .2);
+			dummy.scale.set(w, h, w * .85);
+			dummy.updateMatrix();
+			crags.setMatrixAt(i, dummy.matrix);
+			const shade = .72 + i % 5 * .08;
+			if (arenaId === "foundry") tint.setRGB(shade * 1.15, shade * .72, shade * .65);
+			else if (arenaId === "glacier") tint.setRGB(shade * .82, shade * 1.05, shade * 1.25);
+			else tint.setRGB(shade, shade * .94, shade * 1.05);
+			crags.setColorAt(i, tint);
+		}
 	}
 	crags.instanceMatrix.needsUpdate = true;
 	if (crags.instanceColor) crags.instanceColor.needsUpdate = true;
@@ -51551,7 +51579,7 @@ function buildSanctumEnvironment(textures, isSoftwareGl, arenaId = "sanctum") {
 /**
 * Builds a composite multi-part Destructible Architectural Block (bottom-center pivoted).
 */
-function buildDestructibleBlockMesh(bp, textures, isSoftwareGl, arenaId = "sanctum") {
+function buildDestructibleBlockMesh(bp, textures, isSoftwareGl, arenaId = "sanctum", sharedMats) {
 	const theme = ARENA_THEMES[arenaId];
 	const group = new Group();
 	group.position.set(bp.x, bp.y, bp.z);
@@ -51569,12 +51597,12 @@ function buildDestructibleBlockMesh(bp, textures, isSoftwareGl, arenaId = "sanct
 		roughness: isObelisk ? .22 : arenaId === "glacier" ? .28 : .84,
 		metalness: isObelisk ? .45 : arenaId === "glacier" ? .22 : .08
 	});
-	const brassTrimMat = new MeshStandardMaterial({
+	const brassTrimMat = sharedMats?.brassTrimMat ?? new MeshStandardMaterial({
 		color: arenaId === "glacier" ? 9684477 : arenaId === "foundry" ? 14251782 : 13606996,
 		roughness: .26,
 		metalness: .86
 	});
-	const darkCapMat = new MeshStandardMaterial({
+	const darkCapMat = sharedMats?.darkCapMat ?? new MeshStandardMaterial({
 		color: arenaId === "glacier" ? 1981023 : 2498606,
 		roughness: .55,
 		metalness: .25
@@ -51956,6 +51984,416 @@ function buildFirstPersonHands() {
 		wardMat
 	};
 }
+// src/game/textures.ts
+function createCanvas(w, h) {
+	const c = document.createElement("canvas");
+	c.width = w;
+	c.height = h;
+	return [c, c.getContext("2d")];
+}
+function seededRand(seed) {
+	let s = seed >>> 0;
+	return () => {
+		s = s * 1664525 + 1013904223 >>> 0;
+		return s / 4294967296;
+	};
+}
+function buildProceduralTextures(maxAniso) {
+	const rand = seededRand(42077);
+	const [fCanvas, fCtx] = createCanvas(512, 512);
+	const [fbCanvas, fbCtx] = createCanvas(512, 512);
+	fCtx.fillStyle = "#3c363e";
+	fCtx.fillRect(0, 0, 512, 512);
+	fbCtx.fillStyle = "#808080";
+	fbCtx.fillRect(0, 0, 512, 512);
+	for (let i = 0; i < 6500; i++) {
+		const x = rand() * 512;
+		const y = rand() * 512;
+		const sz = 1 + rand() * 3.2;
+		const lum = 46 + Math.floor(rand() * 38);
+		fCtx.fillStyle = `rgb(${lum + 6},${lum + 1},${lum + 8})`;
+		fCtx.fillRect(x, y, sz, sz);
+		const b = 100 + Math.floor(rand() * 60);
+		fbCtx.fillStyle = `rgb(${b},${b},${b})`;
+		fbCtx.fillRect(x, y, sz, sz);
+	}
+	const step = 64;
+	fCtx.strokeStyle = "#1e1a24";
+	fCtx.lineWidth = 3;
+	fbCtx.strokeStyle = "#202020";
+	fbCtx.lineWidth = 4;
+	for (let x = 0; x <= 512; x += step) {
+		fCtx.beginPath();
+		fCtx.moveTo(x, 0);
+		fCtx.lineTo(x, 512);
+		fCtx.stroke();
+		fbCtx.beginPath();
+		fbCtx.moveTo(x, 0);
+		fbCtx.lineTo(x, 512);
+		fbCtx.stroke();
+	}
+	for (let y = 0; y <= 512; y += step) {
+		fCtx.beginPath();
+		fCtx.moveTo(0, y);
+		fCtx.lineTo(512, y);
+		fCtx.stroke();
+		fbCtx.beginPath();
+		fbCtx.moveTo(0, y);
+		fbCtx.lineTo(512, y);
+		fbCtx.stroke();
+	}
+	fCtx.strokeStyle = "rgba(214, 168, 92, 0.32)";
+	fCtx.lineWidth = 1.5;
+	for (let x = 0; x < 512; x += 128) for (let y = 0; y < 512; y += 128) {
+		fCtx.beginPath();
+		fCtx.moveTo(x + step, y + 10);
+		fCtx.lineTo(x + 128 - 10, y + step);
+		fCtx.lineTo(x + step, y + 128 - 10);
+		fCtx.lineTo(x + 10, y + step);
+		fCtx.closePath();
+		fCtx.stroke();
+	}
+	const floorAlbedo = new CanvasTexture(fCanvas);
+	floorAlbedo.colorSpace = SRGBColorSpace;
+	floorAlbedo.wrapS = RepeatWrapping;
+	floorAlbedo.wrapT = RepeatWrapping;
+	floorAlbedo.repeat.set(9, 9);
+	floorAlbedo.anisotropy = maxAniso;
+	const floorBump = new CanvasTexture(fbCanvas);
+	floorBump.wrapS = RepeatWrapping;
+	floorBump.wrapT = RepeatWrapping;
+	floorBump.repeat.set(9, 9);
+	floorBump.anisotropy = maxAniso;
+	const [sCanvas, sCtx] = createCanvas(512, 512);
+	const [sbCanvas, sbCtx] = createCanvas(512, 512);
+	sCtx.fillStyle = "#8b7b6c";
+	sCtx.fillRect(0, 0, 512, 512);
+	sbCtx.fillStyle = "#909090";
+	sbCtx.fillRect(0, 0, 512, 512);
+	const rows = 8;
+	const rowH = 512 / rows;
+	for (let r = 0; r < rows; r++) {
+		const cols = 4;
+		const colW = 512 / cols;
+		const offset = r % 2 * (colW * .5);
+		for (let c = -1; c <= cols; c++) {
+			const bx = c * colW + offset;
+			const by = r * rowH;
+			const shade = 112 + Math.floor(rand() * 34);
+			sCtx.fillStyle = `rgb(${shade + 16},${shade + 5},${shade - 6})`;
+			sCtx.fillRect(bx + 2, by + 2, 124, 60);
+			const bs = 132 + Math.floor(rand() * 44);
+			sbCtx.fillStyle = `rgb(${bs},${bs},${bs})`;
+			sbCtx.fillRect(bx + 3, by + 3, 122, 58);
+		}
+	}
+	for (let i = 0; i < 4500; i++) {
+		const x = rand() * 512;
+		const y = rand() * 512;
+		const sz = 1 + rand() * 2.5;
+		sCtx.fillStyle = rand() > .5 ? "rgba(30,22,20,0.16)" : "rgba(235,218,195,0.14)";
+		sCtx.fillRect(x, y, sz, sz);
+	}
+	sCtx.fillStyle = "rgba(180, 140, 74, 0.35)";
+	sCtx.fillRect(0, 240, 512, 16);
+	sCtx.strokeStyle = "rgba(40, 32, 26, 0.6)";
+	sCtx.lineWidth = 2;
+	sCtx.strokeRect(0, 240, 512, 16);
+	const stoneAlbedo = new CanvasTexture(sCanvas);
+	stoneAlbedo.colorSpace = SRGBColorSpace;
+	stoneAlbedo.wrapS = RepeatWrapping;
+	stoneAlbedo.wrapT = RepeatWrapping;
+	stoneAlbedo.anisotropy = maxAniso;
+	const stoneBump = new CanvasTexture(sbCanvas);
+	stoneBump.wrapS = RepeatWrapping;
+	stoneBump.wrapT = RepeatWrapping;
+	stoneBump.anisotropy = maxAniso;
+	const [cCanvas, cCtx] = createCanvas(256, 256);
+	cCtx.fillStyle = "#000000";
+	cCtx.fillRect(0, 0, 256, 256);
+	const drawCrack = (sx, sy, angle, len, depth) => {
+		if (depth <= 0 || len < 6) return;
+		let cx = sx;
+		let cy = sy;
+		cCtx.strokeStyle = depth > 2 ? "#ffaa44" : "#ff5511";
+		cCtx.lineWidth = Math.max(1, depth * 1.15);
+		cCtx.beginPath();
+		cCtx.moveTo(cx, cy);
+		const steps = 4;
+		for (let i = 0; i < steps; i++) {
+			angle += (rand() - .5) * .7;
+			cx += Math.cos(angle) * (len / steps);
+			cy += Math.sin(angle) * (len / steps);
+			cCtx.lineTo(cx, cy);
+			if (rand() > .55) drawCrack(cx, cy, angle + (rand() > .5 ? .75 : -.75), len * .55, depth - 1);
+		}
+		cCtx.stroke();
+	};
+	for (let i = 0; i < 7; i++) drawCrack(128 + (rand() - .5) * 40, 128 + (rand() - .5) * 40, rand() * Math.PI * 2, 110, 3);
+	const crackedEmissive = new CanvasTexture(cCanvas);
+	crackedEmissive.colorSpace = SRGBColorSpace;
+	crackedEmissive.wrapS = RepeatWrapping;
+	crackedEmissive.wrapT = RepeatWrapping;
+	const [crCanvas, crCtx] = createCanvas(256, 256);
+	const grad = crCtx.createLinearGradient(0, 0, 256, 256);
+	grad.addColorStop(0, "#1e3a5f");
+	grad.addColorStop(.45, "#38bdf8");
+	grad.addColorStop(1, "#7c3aed");
+	crCtx.fillStyle = grad;
+	crCtx.fillRect(0, 0, 256, 256);
+	for (let i = 0; i < 40; i++) {
+		crCtx.fillStyle = `rgba(255,255,255,${.05 + rand() * .14})`;
+		crCtx.beginPath();
+		const x = rand() * 256;
+		const y = rand() * 256;
+		crCtx.moveTo(x, y);
+		crCtx.lineTo(x + (rand() - .5) * 90, y + (rand() - .5) * 90);
+		crCtx.lineTo(x + (rand() - .5) * 90, y + (rand() - .5) * 90);
+		crCtx.closePath();
+		crCtx.fill();
+	}
+	const crystalAlbedo = new CanvasTexture(crCanvas);
+	crystalAlbedo.colorSpace = SRGBColorSpace;
+	crystalAlbedo.anisotropy = maxAniso;
+	const [shCanvas, shCtx] = createCanvas(128, 128);
+	const shGrad = shCtx.createRadialGradient(64, 64, 6, 64, 64, 60);
+	shGrad.addColorStop(0, "rgba(6, 5, 12, 0.72)");
+	shGrad.addColorStop(.6, "rgba(6, 5, 12, 0.28)");
+	shGrad.addColorStop(1, "rgba(6, 5, 12, 0.0)");
+	shCtx.fillStyle = shGrad;
+	shCtx.fillRect(0, 0, 128, 128);
+	const contactShadow = new CanvasTexture(shCanvas);
+	const [pCanvas, pCtx] = createCanvas(128, 128);
+	const pGrad = pCtx.createRadialGradient(64, 64, 2, 64, 64, 62);
+	pGrad.addColorStop(0, "rgba(255,255,255,1)");
+	pGrad.addColorStop(.28, "rgba(255,255,255,0.82)");
+	pGrad.addColorStop(.65, "rgba(255,255,255,0.22)");
+	pGrad.addColorStop(1, "rgba(255,255,255,0)");
+	pCtx.fillStyle = pGrad;
+	pCtx.fillRect(0, 0, 128, 128);
+	const particleGlow = new CanvasTexture(pCanvas);
+	particleGlow.colorSpace = SRGBColorSpace;
+	return {
+		floorAlbedo,
+		floorBump,
+		stoneAlbedo,
+		stoneBump,
+		crackedEmissive,
+		crystalAlbedo,
+		contactShadow,
+		particleGlow,
+		dispose: () => {
+			floorAlbedo.dispose();
+			floorBump.dispose();
+			stoneAlbedo.dispose();
+			stoneBump.dispose();
+			crackedEmissive.dispose();
+			crystalAlbedo.dispose();
+			contactShadow.dispose();
+			particleGlow.dispose();
+		}
+	};
+}
+// src/game/resourceLoader.ts
+function makeDataTexture(raw, opts) {
+	const tex = new DataTexture(new Uint8Array(raw.data), raw.width, raw.height, RGBAFormat);
+	tex.flipY = true;
+	if (opts.srgb) tex.colorSpace = SRGBColorSpace;
+	if (opts.wrap) {
+		tex.wrapS = RepeatWrapping;
+		tex.wrapT = RepeatWrapping;
+	}
+	if (opts.repeat && opts.repeat > 1) tex.repeat.set(opts.repeat, opts.repeat);
+	if (opts.anisotropy) tex.anisotropy = opts.anisotropy;
+	tex.generateMipmaps = true;
+	tex.minFilter = LinearMipmapLinearFilter;
+	tex.magFilter = LinearFilter;
+	tex.needsUpdate = true;
+	return tex;
+}
+var AsyncResourceLoader = class {
+	constructor() {
+		this.worker = null;
+		this.taskIdSeq = 1;
+		this.pending = /* @__PURE__ */ new Map();
+		this.arenaCache = /* @__PURE__ */ new Map();
+		this.disposed = false;
+		if (typeof Worker !== "undefined") try {
+			this.worker = new Worker(new URL(
+				/* @vite-ignore */
+				"/assets/resourceWorker-CywECjLJ.js",
+				"" + import.meta.url
+			), { type: "module" });
+			this.worker.onmessage = (event) => {
+				const msg = event.data;
+				if (!msg || typeof msg.id !== "number") return;
+				const task = this.pending.get(msg.id);
+				if (!task) return;
+				if (msg.type === "progress") {
+					task.onProgress?.(Number(msg.progress ?? 0));
+					return;
+				}
+				this.pending.delete(msg.id);
+				task.resolve(msg);
+			};
+			this.worker.onerror = () => {
+				for (const task of this.pending.values()) task.reject(/* @__PURE__ */ new Error("Resource worker error"));
+				this.pending.clear();
+				this.worker?.terminate();
+				this.worker = null;
+			};
+		} catch {
+			this.worker = null;
+		}
+	}
+	async loadProceduralTextures(maxAniso, onProgress) {
+		if (!this.worker || this.disposed) {
+			onProgress?.(.5);
+			const pack = buildProceduralTextures(maxAniso);
+			onProgress?.(1);
+			return pack;
+		}
+		try {
+			const id = this.taskIdSeq++;
+			const t = (await new Promise((resolve, reject) => {
+				this.pending.set(id, {
+					resolve,
+					reject,
+					onProgress
+				});
+				this.worker.postMessage({
+					id,
+					type: "generateTextures"
+				});
+			})).textures;
+			const floorAlbedo = makeDataTexture(t.floorAlbedo, {
+				srgb: true,
+				wrap: true,
+				repeat: 9,
+				anisotropy: maxAniso
+			});
+			const floorBump = makeDataTexture(t.floorBump, {
+				wrap: true,
+				repeat: 9,
+				anisotropy: maxAniso
+			});
+			const stoneAlbedo = makeDataTexture(t.stoneAlbedo, {
+				srgb: true,
+				wrap: true,
+				anisotropy: maxAniso
+			});
+			const stoneBump = makeDataTexture(t.stoneBump, {
+				wrap: true,
+				anisotropy: maxAniso
+			});
+			const crackedEmissive = makeDataTexture(t.crackedEmissive, {
+				srgb: true,
+				wrap: true
+			});
+			const crystalAlbedo = makeDataTexture(t.crystalAlbedo, {
+				srgb: true,
+				anisotropy: maxAniso
+			});
+			const contactShadow = makeDataTexture(t.contactShadow, {});
+			const particleGlow = makeDataTexture(t.particleGlow, { srgb: true });
+			return {
+				floorAlbedo,
+				floorBump,
+				stoneAlbedo,
+				stoneBump,
+				crackedEmissive,
+				crystalAlbedo,
+				contactShadow,
+				particleGlow,
+				dispose: () => {
+					floorAlbedo.dispose();
+					floorBump.dispose();
+					stoneAlbedo.dispose();
+					stoneBump.dispose();
+					crackedEmissive.dispose();
+					crystalAlbedo.dispose();
+					contactShadow.dispose();
+					particleGlow.dispose();
+				}
+			};
+		} catch {
+			onProgress?.(1);
+			return buildProceduralTextures(maxAniso);
+		}
+	}
+	async prepareArena(arenaId, onProgress) {
+		const cached = this.arenaCache.get(arenaId);
+		if (cached) {
+			onProgress?.(1);
+			return {
+				arenaId: cached.arenaId,
+				blocks: cached.blocks.map((b) => ({ ...b })),
+				cragCount: cached.cragCount,
+				cragMatrices: cached.cragMatrices,
+				cragColors: cached.cragColors
+			};
+		}
+		if (!this.worker || this.disposed) {
+			onProgress?.(1);
+			return {
+				arenaId,
+				blocks: createInitialArenaBlocks(arenaId),
+				cragCount: 0,
+				cragMatrices: /* @__PURE__ */ new Float32Array(0),
+				cragColors: /* @__PURE__ */ new Float32Array(0)
+			};
+		}
+		try {
+			const id = this.taskIdSeq++;
+			const res = await new Promise((resolve, reject) => {
+				this.pending.set(id, {
+					resolve,
+					reject,
+					onProgress
+				});
+				this.worker.postMessage({
+					id,
+					type: "prepareArena",
+					arenaId
+				});
+			});
+			const prepared = {
+				arenaId: res.arenaId,
+				blocks: res.blocks,
+				cragCount: res.cragCount,
+				cragMatrices: new Float32Array(res.cragMatrices),
+				cragColors: new Float32Array(res.cragColors)
+			};
+			this.arenaCache.set(arenaId, prepared);
+			return {
+				arenaId: prepared.arenaId,
+				blocks: prepared.blocks.map((b) => ({ ...b })),
+				cragCount: prepared.cragCount,
+				cragMatrices: prepared.cragMatrices,
+				cragColors: prepared.cragColors
+			};
+		} catch {
+			onProgress?.(1);
+			return {
+				arenaId,
+				blocks: createInitialArenaBlocks(arenaId),
+				cragCount: 0,
+				cragMatrices: /* @__PURE__ */ new Float32Array(0),
+				cragColors: /* @__PURE__ */ new Float32Array(0)
+			};
+		}
+	}
+	dispose() {
+		this.disposed = true;
+		for (const task of this.pending.values()) task.reject(/* @__PURE__ */ new Error("Loader disposed"));
+		this.pending.clear();
+		if (this.worker) {
+			this.worker.terminate();
+			this.worker = null;
+		}
+		this.arenaCache.clear();
+	}
+};
 // src/game/serverConfig.ts
 var STORAGE_KEY = "sanctum_arena_server_url";
 var DEFAULT_REMOTE_SERVER_URL = "https://ais-pre-elflqvkdemmzf2w6lr2cn3-1003096288053.asia-southeast1.run.app";
@@ -52368,216 +52806,6 @@ var DEFAULT_GRIMOIRE = [
 		augment: "overcharge"
 	}
 ];
-// src/game/textures.ts
-function createCanvas(w, h) {
-	const c = document.createElement("canvas");
-	c.width = w;
-	c.height = h;
-	return [c, c.getContext("2d")];
-}
-function seededRand(seed) {
-	let s = seed >>> 0;
-	return () => {
-		s = s * 1664525 + 1013904223 >>> 0;
-		return s / 4294967296;
-	};
-}
-function buildProceduralTextures(maxAniso) {
-	const rand = seededRand(42077);
-	const [fCanvas, fCtx] = createCanvas(512, 512);
-	const [fbCanvas, fbCtx] = createCanvas(512, 512);
-	fCtx.fillStyle = "#3c363e";
-	fCtx.fillRect(0, 0, 512, 512);
-	fbCtx.fillStyle = "#808080";
-	fbCtx.fillRect(0, 0, 512, 512);
-	for (let i = 0; i < 6500; i++) {
-		const x = rand() * 512;
-		const y = rand() * 512;
-		const sz = 1 + rand() * 3.2;
-		const lum = 46 + Math.floor(rand() * 38);
-		fCtx.fillStyle = `rgb(${lum + 6},${lum + 1},${lum + 8})`;
-		fCtx.fillRect(x, y, sz, sz);
-		const b = 100 + Math.floor(rand() * 60);
-		fbCtx.fillStyle = `rgb(${b},${b},${b})`;
-		fbCtx.fillRect(x, y, sz, sz);
-	}
-	const step = 64;
-	fCtx.strokeStyle = "#1e1a24";
-	fCtx.lineWidth = 3;
-	fbCtx.strokeStyle = "#202020";
-	fbCtx.lineWidth = 4;
-	for (let x = 0; x <= 512; x += step) {
-		fCtx.beginPath();
-		fCtx.moveTo(x, 0);
-		fCtx.lineTo(x, 512);
-		fCtx.stroke();
-		fbCtx.beginPath();
-		fbCtx.moveTo(x, 0);
-		fbCtx.lineTo(x, 512);
-		fbCtx.stroke();
-	}
-	for (let y = 0; y <= 512; y += step) {
-		fCtx.beginPath();
-		fCtx.moveTo(0, y);
-		fCtx.lineTo(512, y);
-		fCtx.stroke();
-		fbCtx.beginPath();
-		fbCtx.moveTo(0, y);
-		fbCtx.lineTo(512, y);
-		fbCtx.stroke();
-	}
-	fCtx.strokeStyle = "rgba(214, 168, 92, 0.32)";
-	fCtx.lineWidth = 1.5;
-	for (let x = 0; x < 512; x += 128) for (let y = 0; y < 512; y += 128) {
-		fCtx.beginPath();
-		fCtx.moveTo(x + step, y + 10);
-		fCtx.lineTo(x + 128 - 10, y + step);
-		fCtx.lineTo(x + step, y + 128 - 10);
-		fCtx.lineTo(x + 10, y + step);
-		fCtx.closePath();
-		fCtx.stroke();
-	}
-	const floorAlbedo = new CanvasTexture(fCanvas);
-	floorAlbedo.colorSpace = SRGBColorSpace;
-	floorAlbedo.wrapS = RepeatWrapping;
-	floorAlbedo.wrapT = RepeatWrapping;
-	floorAlbedo.repeat.set(9, 9);
-	floorAlbedo.anisotropy = maxAniso;
-	const floorBump = new CanvasTexture(fbCanvas);
-	floorBump.wrapS = RepeatWrapping;
-	floorBump.wrapT = RepeatWrapping;
-	floorBump.repeat.set(9, 9);
-	floorBump.anisotropy = maxAniso;
-	const [sCanvas, sCtx] = createCanvas(512, 512);
-	const [sbCanvas, sbCtx] = createCanvas(512, 512);
-	sCtx.fillStyle = "#8b7b6c";
-	sCtx.fillRect(0, 0, 512, 512);
-	sbCtx.fillStyle = "#909090";
-	sbCtx.fillRect(0, 0, 512, 512);
-	const rows = 8;
-	const rowH = 512 / rows;
-	for (let r = 0; r < rows; r++) {
-		const cols = 4;
-		const colW = 512 / cols;
-		const offset = r % 2 * (colW * .5);
-		for (let c = -1; c <= cols; c++) {
-			const bx = c * colW + offset;
-			const by = r * rowH;
-			const shade = 112 + Math.floor(rand() * 34);
-			sCtx.fillStyle = `rgb(${shade + 16},${shade + 5},${shade - 6})`;
-			sCtx.fillRect(bx + 2, by + 2, 124, 60);
-			const bs = 132 + Math.floor(rand() * 44);
-			sbCtx.fillStyle = `rgb(${bs},${bs},${bs})`;
-			sbCtx.fillRect(bx + 3, by + 3, 122, 58);
-		}
-	}
-	for (let i = 0; i < 4500; i++) {
-		const x = rand() * 512;
-		const y = rand() * 512;
-		const sz = 1 + rand() * 2.5;
-		sCtx.fillStyle = rand() > .5 ? "rgba(30,22,20,0.16)" : "rgba(235,218,195,0.14)";
-		sCtx.fillRect(x, y, sz, sz);
-	}
-	sCtx.fillStyle = "rgba(180, 140, 74, 0.35)";
-	sCtx.fillRect(0, 240, 512, 16);
-	sCtx.strokeStyle = "rgba(40, 32, 26, 0.6)";
-	sCtx.lineWidth = 2;
-	sCtx.strokeRect(0, 240, 512, 16);
-	const stoneAlbedo = new CanvasTexture(sCanvas);
-	stoneAlbedo.colorSpace = SRGBColorSpace;
-	stoneAlbedo.wrapS = RepeatWrapping;
-	stoneAlbedo.wrapT = RepeatWrapping;
-	stoneAlbedo.anisotropy = maxAniso;
-	const stoneBump = new CanvasTexture(sbCanvas);
-	stoneBump.wrapS = RepeatWrapping;
-	stoneBump.wrapT = RepeatWrapping;
-	stoneBump.anisotropy = maxAniso;
-	const [cCanvas, cCtx] = createCanvas(256, 256);
-	cCtx.fillStyle = "#000000";
-	cCtx.fillRect(0, 0, 256, 256);
-	const drawCrack = (sx, sy, angle, len, depth) => {
-		if (depth <= 0 || len < 6) return;
-		let cx = sx;
-		let cy = sy;
-		cCtx.strokeStyle = depth > 2 ? "#ffaa44" : "#ff5511";
-		cCtx.lineWidth = Math.max(1, depth * 1.15);
-		cCtx.beginPath();
-		cCtx.moveTo(cx, cy);
-		const steps = 4;
-		for (let i = 0; i < steps; i++) {
-			angle += (rand() - .5) * .7;
-			cx += Math.cos(angle) * (len / steps);
-			cy += Math.sin(angle) * (len / steps);
-			cCtx.lineTo(cx, cy);
-			if (rand() > .55) drawCrack(cx, cy, angle + (rand() > .5 ? .75 : -.75), len * .55, depth - 1);
-		}
-		cCtx.stroke();
-	};
-	for (let i = 0; i < 7; i++) drawCrack(128 + (rand() - .5) * 40, 128 + (rand() - .5) * 40, rand() * Math.PI * 2, 110, 3);
-	const crackedEmissive = new CanvasTexture(cCanvas);
-	crackedEmissive.colorSpace = SRGBColorSpace;
-	crackedEmissive.wrapS = RepeatWrapping;
-	crackedEmissive.wrapT = RepeatWrapping;
-	const [crCanvas, crCtx] = createCanvas(256, 256);
-	const grad = crCtx.createLinearGradient(0, 0, 256, 256);
-	grad.addColorStop(0, "#1e3a5f");
-	grad.addColorStop(.45, "#38bdf8");
-	grad.addColorStop(1, "#7c3aed");
-	crCtx.fillStyle = grad;
-	crCtx.fillRect(0, 0, 256, 256);
-	for (let i = 0; i < 40; i++) {
-		crCtx.fillStyle = `rgba(255,255,255,${.05 + rand() * .14})`;
-		crCtx.beginPath();
-		const x = rand() * 256;
-		const y = rand() * 256;
-		crCtx.moveTo(x, y);
-		crCtx.lineTo(x + (rand() - .5) * 90, y + (rand() - .5) * 90);
-		crCtx.lineTo(x + (rand() - .5) * 90, y + (rand() - .5) * 90);
-		crCtx.closePath();
-		crCtx.fill();
-	}
-	const crystalAlbedo = new CanvasTexture(crCanvas);
-	crystalAlbedo.colorSpace = SRGBColorSpace;
-	crystalAlbedo.anisotropy = maxAniso;
-	const [shCanvas, shCtx] = createCanvas(128, 128);
-	const shGrad = shCtx.createRadialGradient(64, 64, 6, 64, 64, 60);
-	shGrad.addColorStop(0, "rgba(6, 5, 12, 0.72)");
-	shGrad.addColorStop(.6, "rgba(6, 5, 12, 0.28)");
-	shGrad.addColorStop(1, "rgba(6, 5, 12, 0.0)");
-	shCtx.fillStyle = shGrad;
-	shCtx.fillRect(0, 0, 128, 128);
-	const contactShadow = new CanvasTexture(shCanvas);
-	const [pCanvas, pCtx] = createCanvas(128, 128);
-	const pGrad = pCtx.createRadialGradient(64, 64, 2, 64, 64, 62);
-	pGrad.addColorStop(0, "rgba(255,255,255,1)");
-	pGrad.addColorStop(.28, "rgba(255,255,255,0.82)");
-	pGrad.addColorStop(.65, "rgba(255,255,255,0.22)");
-	pGrad.addColorStop(1, "rgba(255,255,255,0)");
-	pCtx.fillStyle = pGrad;
-	pCtx.fillRect(0, 0, 128, 128);
-	const particleGlow = new CanvasTexture(pCanvas);
-	particleGlow.colorSpace = SRGBColorSpace;
-	return {
-		floorAlbedo,
-		floorBump,
-		stoneAlbedo,
-		stoneBump,
-		crackedEmissive,
-		crystalAlbedo,
-		contactShadow,
-		particleGlow,
-		dispose: () => {
-			floorAlbedo.dispose();
-			floorBump.dispose();
-			stoneAlbedo.dispose();
-			stoneBump.dispose();
-			crackedEmissive.dispose();
-			crystalAlbedo.dispose();
-			contactShadow.dispose();
-			particleGlow.dispose();
-		}
-	};
-}
 // src/game/engine.ts
 var _v1 = new Vector3();
 var _v2 = new Vector3();
@@ -52608,12 +52836,22 @@ var EVENT_KINDS = [
 	"sanctum_quake"
 ];
 var SanctumEngine = class {
-	constructor(container, callbacks) {
+	constructor(container, callbacks, initialArenaId = "sanctum") {
+		this.textures = null;
+		this.resourceLoader = new AsyncResourceLoader();
+		this.sharedBlockMats = null;
+		this.isBooted = false;
+		this.isLoadingArena = true;
+		this.arenaLoadToken = 0;
+		this.pendingInitialArenaId = "sanctum";
+		this.lastTouchActivity = 0;
 		this.baseSkyColor = new Color(1906731);
 		this.baseFogColor = new Color(1906731);
 		this.arenaId = "sanctum";
+		this.arenaGroup = null;
 		this.braziers = [];
 		this.floaters = [];
+		this.fpHands = null;
 		this.remoteWizards = /* @__PURE__ */ new Map();
 		this.destructibles = /* @__PURE__ */ new Map();
 		this.powerups = /* @__PURE__ */ new Map();
@@ -52759,10 +52997,12 @@ var SanctumEngine = class {
 			const rawDt = (now - this.lastTime) / 1e3;
 			this.lastTime = now;
 			const dt = Math.min(rawDt, .05);
-			this.elapsed += dt;
-			if (this.hitstopTimer > 0) this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
-			else this.stepWorld(dt);
-			this.renderer.render(this.scene, this.camera);
+			if (this.isBooted && !this.isLoadingArena) {
+				this.elapsed += dt;
+				if (this.hitstopTimer > 0) this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
+				else this.stepWorld(dt);
+				this.renderer.render(this.scene, this.camera);
+			}
 			if (this.isSoftwareGl) this.afterDraw(this.tick);
 			else this.frameId = requestAnimationFrame(this.tick);
 		};
@@ -52828,16 +53068,15 @@ var SanctumEngine = class {
 			this.keys.delete(e.code);
 		};
 		this.onWindowBlur = () => {
-			this.keys.clear();
-			this.isCharging = false;
-			this.mouseDragLook = false;
+			this.resetMovementAndInputState();
 		};
 		this.onPointerLockChange = () => {
 			this.pointerLocked = document.pointerLockElement === this.renderer.domElement;
 			this.emitHud();
 		};
 		this.onMouseMove = (e) => {
-			if (this.phase !== "playing" || !this.selfAlive) return;
+			if (this.phase !== "playing" || !this.selfAlive || this.isLoadingArena) return;
+			if (performance.now() - this.lastTouchActivity < 650) return;
 			const ySign = this.invertY ? -1 : 1;
 			if (this.pointerLocked) {
 				const sens = .0022 * this.lookSensitivity;
@@ -52862,7 +53101,8 @@ var SanctumEngine = class {
 			}
 		};
 		this.onMouseDown = (e) => {
-			if (this.phase !== "playing" || !this.selfAlive) return;
+			if (this.phase !== "playing" || !this.selfAlive || this.isLoadingArena) return;
+			if (performance.now() - this.lastTouchActivity < 650) return;
 			if (e.target !== this.renderer.domElement) return;
 			sanctumAudio.unlock();
 			if (!this.pointerLocked) {
@@ -52876,6 +53116,7 @@ var SanctumEngine = class {
 		};
 		this.onMouseUp = (e) => {
 			this.mouseDragLook = false;
+			if (performance.now() - this.lastTouchActivity < 650) return;
 			if (e.button === 0) this.triggerCastRelease();
 		};
 		this.onContextMenu = (e) => {
@@ -52895,16 +53136,122 @@ var SanctumEngine = class {
 		};
 		this.container = container;
 		this.callbacks = callbacks;
+		this.arenaId = sanitizeArenaId(initialArenaId);
+		this.pendingInitialArenaId = this.arenaId;
 		this.isSoftwareGl = this.detectSoftwareGl();
 		this.initRendererAndScene();
 		this.initLighting();
 		this.initPools();
-		this.initWorldAndActors();
 		this.bindEvents();
-		if (!this.isSoftwareGl) this.renderer.compile(this.scene, this.camera);
 		this.lastTime = performance.now();
 		this.emitHud();
 		this.tick();
+		this.bootAsync();
+	}
+	nextFrame() {
+		return new Promise((resolve) => {
+			requestAnimationFrame(() => resolve());
+		});
+	}
+	emitLoading(active, isInitial, arenaId, progress, stage) {
+		if (this.disposed) return;
+		this.callbacks.onLoadingProgress?.({
+			active,
+			isInitial,
+			arenaId,
+			progress: Math.max(0, Math.min(100, progress)),
+			stage
+		});
+	}
+	async bootAsync() {
+		const targetArena = this.pendingInitialArenaId;
+		const token = ++this.arenaLoadToken;
+		this.isLoadingArena = true;
+		this.emitLoading(true, true, targetArena, 6, "init");
+		await this.nextFrame();
+		if (this.disposed) return;
+		this.emitLoading(true, true, targetArena, 12, "textures");
+		const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+		this.textures = await this.resourceLoader.loadProceduralTextures(maxAniso, (ratio) => {
+			this.emitLoading(true, true, targetArena, 12 + ratio * 46, "textures");
+		});
+		if (this.disposed) return;
+		await this.nextFrame();
+		if (this.disposed) return;
+		this.emitLoading(true, true, targetArena, 62, "environment");
+		const pmrem = new PMREMGenerator(this.renderer);
+		this.scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
+		pmrem.dispose();
+		this.fpHands = buildFirstPersonHands();
+		this.camera.add(this.fpHands.root);
+		this.fpHands.root.visible = false;
+		this.syncHandGems();
+		await this.nextFrame();
+		if (this.disposed) return;
+		const resolvedArena = this.pendingInitialArenaId;
+		this.emitLoading(true, true, resolvedArena, 68, "arena_data");
+		const prepared = await this.resourceLoader.prepareArena(resolvedArena, (ratio) => {
+			this.emitLoading(true, true, resolvedArena, 68 + ratio * 10, "arena_data");
+		});
+		if (this.disposed) return;
+		await this.nextFrame();
+		if (this.disposed) return;
+		this.emitLoading(true, true, resolvedArena, 80, "environment");
+		this.arenaId = resolvedArena;
+		this.applyArenaTheme(resolvedArena);
+		this.sharedBlockMats?.dispose();
+		this.sharedBlockMats = createDestructibleSharedMaterials(resolvedArena);
+		const env = buildSanctumEnvironment(this.textures, this.isSoftwareGl, resolvedArena, {
+			count: prepared.cragCount,
+			matrices: prepared.cragMatrices,
+			colors: prepared.cragColors
+		});
+		this.arenaGroup = env.group;
+		this.braziers = env.braziers;
+		this.floaters = env.floaters;
+		this.scene.add(this.arenaGroup);
+		await this.nextFrame();
+		if (this.disposed) return;
+		this.emitLoading(true, true, resolvedArena, 83, "destructibles");
+		await this.rebuildDestructiblesAsync(prepared.blocks, token, (ratio) => {
+			this.emitLoading(true, true, resolvedArena, 83 + ratio * 12, "destructibles");
+		});
+		if (this.disposed) return;
+		this.emitLoading(true, true, resolvedArena, 96, "shaders");
+		const ai = this.ensureSoloAiWizard();
+		if (this.phase === "title") {
+			ai.pos.set(0, groundHeightAt(0, -10, resolvedArena), -10);
+			ai.targetPos.copy(ai.pos);
+			ai.rig.root.position.copy(ai.pos);
+		}
+		await this.nextFrame();
+		if (this.disposed) return;
+		if (!this.isSoftwareGl) try {
+			if (typeof this.renderer.compileAsync === "function") await this.renderer.compileAsync(this.scene, this.camera);
+			else this.renderer.compile(this.scene, this.camera);
+		} catch {}
+		if (this.disposed) return;
+		this.isBooted = true;
+		this.isLoadingArena = false;
+		this.lastTime = performance.now();
+		this.emitLoading(true, true, resolvedArena, 100, "shaders");
+		await this.nextFrame();
+		if (this.disposed) return;
+		this.emitLoading(false, true, resolvedArena, 100, "shaders");
+		this.emitHud();
+		if (this.pendingInitialArenaId !== resolvedArena) this.loadArenaAsync(this.pendingInitialArenaId, {
+			showOverlay: true,
+			onComplete: () => {
+				if (this.phase === "title") {
+					const w = this.remoteWizards.get(this.soloAiId);
+					if (w) {
+						w.pos.set(0, groundHeightAt(0, -10, this.arenaId), -10);
+						w.targetPos.copy(w.pos);
+						w.rig.root.position.copy(w.pos);
+					}
+				}
+			}
+		});
 	}
 	detectSoftwareGl() {
 		try {
@@ -52940,13 +53287,8 @@ var SanctumEngine = class {
 		this.baseFogColor.setHex(theme.fogHex);
 		this.scene.background = this.baseSkyColor.clone();
 		this.scene.fog = new FogExp2(theme.fogHex, theme.fogDensity);
-		const pmrem = new PMREMGenerator(this.renderer);
-		this.scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
-		pmrem.dispose();
 		this.camera = new PerspectiveCamera(76, (this.container.clientWidth || window.innerWidth) / Math.max(1, this.container.clientHeight || window.innerHeight), .1, 320);
 		this.scene.add(this.camera);
-		const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
-		this.textures = buildProceduralTextures(maxAniso);
 		this.applyGraphicsQuality();
 	}
 	initLighting() {
@@ -53040,19 +53382,6 @@ var SanctumEngine = class {
 		if (this.particleMesh.instanceColor) this.particleMesh.instanceColor.needsUpdate = true;
 		this.scene.add(this.particleMesh);
 	}
-	initWorldAndActors() {
-		const env = buildSanctumEnvironment(this.textures, this.isSoftwareGl, this.arenaId);
-		this.arenaGroup = env.group;
-		this.braziers = env.braziers;
-		this.floaters = env.floaters;
-		this.scene.add(this.arenaGroup);
-		this.fpHands = buildFirstPersonHands();
-		this.camera.add(this.fpHands.root);
-		this.fpHands.root.visible = false;
-		this.syncHandGems();
-		this.ensureSoloAiWizard();
-		this.rebuildDestructibles(createInitialArenaBlocks(this.arenaId));
-	}
 	applyArenaTheme(arenaId) {
 		const theme = ARENA_THEMES[arenaId];
 		this.baseSkyColor.setHex(theme.skyHex);
@@ -53092,43 +53421,126 @@ var SanctumEngine = class {
 			this.particleScale = 1;
 		}
 	}
-	rebuildArenaEnvironment(arenaId) {
-		const sanitized = sanitizeArenaId(arenaId);
-		if (this.arenaId === sanitized && this.arenaGroup) return;
-		this.arenaId = sanitized;
-		if (this.arenaGroup) {
-			this.scene.remove(this.arenaGroup);
-			disposeObject3D(this.arenaGroup);
-		}
-		this.applyArenaTheme(sanitized);
-		const env = buildSanctumEnvironment(this.textures, this.isSoftwareGl, sanitized);
-		this.arenaGroup = env.group;
-		this.braziers = env.braziers;
-		this.floaters = env.floaters;
-		this.scene.add(this.arenaGroup);
-	}
-	rebuildDestructibles(blueprints) {
+	clearDestructibles() {
 		for (const vis of this.destructibles.values()) {
 			this.scene.remove(vis.group);
 			disposeObject3D(vis.group);
 		}
 		this.destructibles.clear();
+	}
+	/**
+	* Time-sliced destructible block creation (6 blocks per animation frame)
+	* so switching or resetting arenas never stalls the main UI thread.
+	*/
+	async rebuildDestructiblesAsync(blueprints, token, onProgress) {
+		if (!this.textures) return false;
+		this.clearDestructibles();
 		this.blocksDestroyed = 0;
 		this.totalInitialBlocks = blueprints.length;
-		for (const bp of blueprints) {
-			if (bp.destroyed) {
-				this.blocksDestroyed += 1;
-				continue;
+		const total = Math.max(1, blueprints.length);
+		const batchSize = 6;
+		for (let i = 0; i < blueprints.length; i++) {
+			if (this.disposed || token !== this.arenaLoadToken) return false;
+			const bp = blueprints[i];
+			if (bp.destroyed) this.blocksDestroyed += 1;
+			else {
+				const vis = buildDestructibleBlockMesh(bp, this.textures, this.isSoftwareGl, this.arenaId, this.sharedBlockMats ?? void 0);
+				this.updateBlockDamageVisual(vis);
+				this.destructibles.set(bp.id, vis);
+				this.scene.add(vis.group);
 			}
-			const vis = buildDestructibleBlockMesh(bp, this.textures, this.isSoftwareGl, this.arenaId);
-			this.updateBlockDamageVisual(vis);
-			this.destructibles.set(bp.id, vis);
-			this.scene.add(vis.group);
+			if ((i + 1) % batchSize === 0 || i === blueprints.length - 1) {
+				onProgress?.((i + 1) / total);
+				await this.nextFrame();
+			}
 		}
+		return !this.disposed && token === this.arenaLoadToken;
+	}
+	async loadArenaAsync(arenaId, opts) {
+		const sanitized = sanitizeArenaId(arenaId);
+		const showOverlay = opts?.showOverlay ?? true;
+		if (!this.isBooted || !this.textures) {
+			this.pendingInitialArenaId = sanitized;
+			return;
+		}
+		const token = ++this.arenaLoadToken;
+		const needsEnvRebuild = Boolean(opts?.forceRebuildEnv) || this.arenaId !== sanitized || !this.arenaGroup;
+		this.isLoadingArena = true;
+		this.resetMovementAndInputState();
+		if (showOverlay) {
+			this.emitLoading(true, false, sanitized, 8, "arena_data");
+			await this.nextFrame();
+			if (this.disposed || token !== this.arenaLoadToken) return;
+		}
+		const prepared = await this.resourceLoader.prepareArena(sanitized, (ratio) => {
+			if (showOverlay) this.emitLoading(true, false, sanitized, 10 + ratio * 28, "arena_data");
+		});
+		if (this.disposed || token !== this.arenaLoadToken) return;
+		if (needsEnvRebuild) {
+			if (showOverlay) {
+				this.emitLoading(true, false, sanitized, 42, "environment");
+				await this.nextFrame();
+				if (this.disposed || token !== this.arenaLoadToken) return;
+			}
+			this.clearDestructibles();
+			if (this.arenaGroup) {
+				this.scene.remove(this.arenaGroup);
+				disposeObject3D(this.arenaGroup);
+				this.arenaGroup = null;
+			}
+			this.sharedBlockMats?.dispose();
+			this.sharedBlockMats = createDestructibleSharedMaterials(sanitized);
+			this.arenaId = sanitized;
+			this.applyArenaTheme(sanitized);
+			const env = buildSanctumEnvironment(this.textures, this.isSoftwareGl, sanitized, {
+				count: prepared.cragCount,
+				matrices: prepared.cragMatrices,
+				colors: prepared.cragColors
+			});
+			this.arenaGroup = env.group;
+			this.braziers = env.braziers;
+			this.floaters = env.floaters;
+			this.scene.add(this.arenaGroup);
+			if (showOverlay) {
+				this.emitLoading(true, false, sanitized, 56, "destructibles");
+				await this.nextFrame();
+				if (this.disposed || token !== this.arenaLoadToken) return;
+			}
+		} else if (showOverlay) {
+			this.emitLoading(true, false, sanitized, 52, "destructibles");
+			await this.nextFrame();
+			if (this.disposed || token !== this.arenaLoadToken) return;
+		}
+		const blocks = opts?.blocksOverride ?? prepared.blocks;
+		if (!await this.rebuildDestructiblesAsync(blocks, token, (ratio) => {
+			if (showOverlay) this.emitLoading(true, false, sanitized, 56 + ratio * 36, "destructibles");
+		})) return;
+		if (needsEnvRebuild && !this.isSoftwareGl) {
+			if (showOverlay) {
+				this.emitLoading(true, false, sanitized, 95, "shaders");
+				await this.nextFrame();
+				if (this.disposed || token !== this.arenaLoadToken) return;
+			}
+			try {
+				if (typeof this.renderer.compileAsync === "function") await this.renderer.compileAsync(this.scene, this.camera);
+				else this.renderer.compile(this.scene, this.camera);
+			} catch {}
+		}
+		if (this.disposed || token !== this.arenaLoadToken) return;
+		opts?.onComplete?.();
+		this.isLoadingArena = false;
+		this.lastTime = performance.now();
+		if (showOverlay) {
+			this.emitLoading(true, false, sanitized, 100, "shaders");
+			await this.nextFrame();
+			if (this.disposed || token !== this.arenaLoadToken) return;
+			this.emitLoading(false, false, sanitized, 100, "shaders");
+		}
+		this.emitHud();
 	}
 	spawnSingleDestructible(bp) {
-		if (this.destructibles.has(bp.id)) return;
-		const vis = buildDestructibleBlockMesh(bp, this.textures, this.isSoftwareGl, this.arenaId);
+		if (!this.textures || this.destructibles.has(bp.id)) return;
+		const vis = buildDestructibleBlockMesh(bp, this.textures, this.isSoftwareGl, this.arenaId, this.sharedBlockMats ?? void 0);
 		vis.group.position.y = bp.y - bp.height;
 		this.destructibles.set(bp.id, vis);
 		this.scene.add(vis.group);
@@ -53192,6 +53604,7 @@ var SanctumEngine = class {
 			if (needsLabelRefresh) updateWizardNameplate(existing.rig, existing.name, accent);
 			return existing;
 		}
+		if (!this.textures) throw new Error("Textures not yet loaded");
 		const rig = buildWizardRig(this.textures, this.isSoftwareGl, accent, data.name);
 		rig.root.position.set(data.x, data.y, data.z);
 		rig.root.visible = data.alive ?? data.hp > 0;
@@ -53243,19 +53656,38 @@ var SanctumEngine = class {
 			isHost: false
 		});
 	}
+	resetMovementAndInputState() {
+		this.touchMoveX = 0;
+		this.touchMoveY = 0;
+		this.keys.clear();
+		this.isCharging = false;
+		this.chargeTime = 0;
+		this.mouseDragLook = false;
+		this.jumpBufferTimer = 0;
+	}
 	setArena(arenaId) {
 		const sanitized = sanitizeArenaId(arenaId);
-		this.rebuildArenaEnvironment(sanitized);
-		if (this.phase === "title") {
-			this.rebuildDestructibles(createInitialArenaBlocks(sanitized));
-			const ai = this.remoteWizards.get(this.soloAiId);
-			if (ai) {
-				ai.pos.set(0, groundHeightAt(0, -10, sanitized), -10);
-				ai.targetPos.copy(ai.pos);
-				ai.rig.root.position.copy(ai.pos);
-			}
+		if (!this.isBooted) {
+			this.pendingInitialArenaId = sanitized;
+			return;
 		}
-		this.emitHud();
+		if (this.arenaId === sanitized && this.arenaGroup && !this.isLoadingArena) {
+			this.emitHud();
+			return;
+		}
+		this.loadArenaAsync(sanitized, {
+			showOverlay: true,
+			onComplete: () => {
+				if (this.phase === "title") {
+					const ai = this.remoteWizards.get(this.soloAiId);
+					if (ai) {
+						ai.pos.set(0, groundHeightAt(0, -10, sanitized), -10);
+						ai.targetPos.copy(ai.pos);
+						ai.rig.root.position.copy(ai.pos);
+					}
+				}
+			}
+		});
 	}
 	setEventsEnabled(enabled) {
 		this.eventsEnabled = Boolean(enabled);
@@ -53286,32 +53718,39 @@ var SanctumEngine = class {
 	startSoloMatch(arenaId, eventsEnabled) {
 		this.disconnectLan();
 		sanctumAudio.unlock();
-		if (arenaId) this.rebuildArenaEnvironment(arenaId);
+		this.resetMovementAndInputState();
+		const targetArena = sanitizeArenaId(arenaId ?? this.arenaId);
 		if (typeof eventsEnabled === "boolean") this.eventsEnabled = eventsEnabled;
-		this.mode = "solo";
-		this.lanMode = "ffa";
-		this.selfName = "You";
-		this.selfTeam = 0;
-		this.selfAlive = true;
-		this.selfKills = 0;
-		this.isHost = true;
-		this.roundNumber = 1;
-		this.playerRounds = 0;
-		this.rivalRounds = 0;
-		this.teamRounds = [0, 0];
-		this.parryCount = 0;
-		this.matchWinner = null;
-		this.roundWinnerLabel = null;
-		this.matchWinnerLabel = null;
-		this.feed = [];
-		this.clearRemoteWizards();
-		this.ensureSoloAiWizard();
-		this.resetRoundEntities(0);
-		this.phase = "playing";
-		this.fpHands.root.visible = true;
-		this.pushFeed("Duel begun — Parry, shatter cover, or claim relics!", "#f59e0b");
-		this.requestPointerLockSafe();
-		this.emitHud();
+		const finalizeSoloStart = () => {
+			this.mode = "solo";
+			this.lanMode = "ffa";
+			this.selfName = "You";
+			this.selfTeam = 0;
+			this.selfAlive = true;
+			this.selfKills = 0;
+			this.isHost = true;
+			this.roundNumber = 1;
+			this.playerRounds = 0;
+			this.rivalRounds = 0;
+			this.teamRounds = [0, 0];
+			this.parryCount = 0;
+			this.matchWinner = null;
+			this.roundWinnerLabel = null;
+			this.matchWinnerLabel = null;
+			this.feed = [];
+			this.clearRemoteWizards();
+			this.ensureSoloAiWizard();
+			this.resetRoundEntities(0, false);
+			this.phase = "playing";
+			if (this.fpHands) this.fpHands.root.visible = true;
+			this.pushFeed("Duel begun — Parry, shatter cover, or claim relics!", "#f59e0b");
+			this.requestPointerLockSafe();
+			this.emitHud();
+		};
+		this.loadArenaAsync(targetArena, {
+			showOverlay: true,
+			onComplete: finalizeSoloStart
+		});
 	}
 	connectLan(action, wizardName, code, serverUrl, opts) {
 		this.disconnectLan();
@@ -53386,9 +53825,10 @@ var SanctumEngine = class {
 	returnToTitle() {
 		this.disconnectLan();
 		this.exitPointerLockSafe();
+		this.resetMovementAndInputState();
 		this.phase = "title";
 		this.mode = "solo";
-		this.fpHands.root.visible = false;
+		if (this.fpHands) this.fpHands.root.visible = false;
 		this.clearProjectiles();
 		this.clearNovas();
 		this.clearMeteors();
@@ -53400,20 +53840,24 @@ var SanctumEngine = class {
 			zephyr: 0
 		};
 		this.applyArenaTheme(this.arenaId);
-		this.rebuildDestructibles(createInitialArenaBlocks(this.arenaId));
 		this.clearRemoteWizards();
-		const ai = this.ensureSoloAiWizard();
-		ai.pos.set(0, groundHeightAt(0, -10, this.arenaId), -10);
-		ai.targetPos.copy(ai.pos);
-		ai.rig.root.position.copy(ai.pos);
+		this.loadArenaAsync(this.arenaId, {
+			showOverlay: false,
+			onComplete: () => {
+				if (this.phase !== "title") return;
+				const ai = this.ensureSoloAiWizard();
+				ai.pos.set(0, groundHeightAt(0, -10, this.arenaId), -10);
+				ai.targetPos.copy(ai.pos);
+				ai.rig.root.position.copy(ai.pos);
+			}
+		});
 		this.emitHud();
 	}
 	setPaused(paused) {
 		if (this.phase !== "playing" && this.phase !== "paused") return;
 		this.phase = paused ? "paused" : "playing";
 		if (paused) {
-			this.keys.clear();
-			this.isCharging = false;
+			this.resetMovementAndInputState();
 			this.exitPointerLockSafe();
 		} else this.requestPointerLockSafe();
 		this.emitHud();
@@ -53460,11 +53904,18 @@ var SanctumEngine = class {
 		}
 	}
 	setTouchMove(nx, ny) {
+		this.lastTouchActivity = performance.now();
+		if (this.phase !== "playing" || !this.selfAlive || this.isLoadingArena) {
+			this.touchMoveX = 0;
+			this.touchMoveY = 0;
+			return;
+		}
 		this.touchMoveX = MathUtils.clamp(nx, -1, 1);
 		this.touchMoveY = MathUtils.clamp(ny, -1, 1);
 	}
 	addTouchLook(dx, dy) {
-		if (this.phase !== "playing" || !this.selfAlive) return;
+		this.lastTouchActivity = performance.now();
+		if (this.phase !== "playing" || !this.selfAlive || this.isLoadingArena) return;
 		let cdx = MathUtils.clamp(dx, -110, 110);
 		let cdy = MathUtils.clamp(dy, -110, 110);
 		const rawMag = Math.hypot(cdx, cdy);
@@ -53572,6 +54023,7 @@ var SanctumEngine = class {
 			return;
 		}
 		if (type === "room:joined") {
+			this.resetMovementAndInputState();
 			this.mode = "lan";
 			this.roomCode = String(msg.code ?? "");
 			this.selfLanId = String(msg.selfId ?? "");
@@ -53597,57 +54049,62 @@ var SanctumEngine = class {
 				zephyr: 0
 			};
 			const arenaId = sanitizeArenaId(msg.arenaId);
-			this.rebuildArenaEnvironment(arenaId);
-			const blocks = msg.blocks ?? createInitialArenaBlocks(this.arenaId);
-			this.rebuildDestructibles(blocks);
+			const blocks = msg.blocks ?? createInitialArenaBlocks(arenaId);
+			const puList = msg.powerups ?? [];
+			const rawActiveEvent = msg.activeEvent;
+			const players = msg.players ?? [];
 			this.clearProjectiles();
 			this.clearNovas();
 			this.clearMeteors();
 			this.clearPowerups();
 			this.clearRemoteWizards();
-			const puList = msg.powerups ?? [];
-			for (const pu of puList) this.spawnPowerupVisual(pu);
-			if (msg.activeEvent && typeof msg.activeEvent === "object") {
-				const ae = msg.activeEvent;
-				this.activeEvent = {
-					kind: String(ae.kind ?? "low_gravity"),
-					remaining: Number(ae.remaining ?? 10),
-					duration: Number(ae.duration ?? 15)
-				};
-			} else this.activeEvent = null;
-			const sp = SPAWN_POINTS[this.selfSlotIndex % SPAWN_POINTS.length];
-			this.playerPos.set(sp.x, groundHeightAt(sp.x, sp.z, this.arenaId), sp.z);
-			this.playerVel.set(0, 0, 0);
-			this.playerYaw = sp.yaw;
-			this.targetYaw = sp.yaw;
-			this.playerPitch = 0;
-			this.targetPitch = 0;
-			this.playerHp = this.playerMaxHp;
-			this.playerShield = 0;
-			this.playerMana = this.playerMaxMana;
-			this.selfAlive = true;
-			const players = msg.players ?? [];
-			for (const p of players) {
-				const pid = String(p.id ?? "");
-				if (pid === this.selfLanId) {
-					this.selfName = String(p.name ?? this.selfName);
-					this.playerHp = Number(p.hp ?? 100);
-					this.playerShield = Number(p.shield ?? 0);
-					this.selfAlive = p.alive !== false;
-					this.playerRounds = Number(p.roundsWon ?? 0);
-					this.selfKills = Number(p.kills ?? 0);
-				} else if (pid) this.applyRemotePlayerRecord(p);
-			}
-			this.phase = "playing";
-			this.fpHands.root.visible = this.selfAlive;
-			this.pushFeed(`Joined LAN Arena ${this.roomCode}`, "#38bdf8");
 			this.callbacks.onLanStatus?.({
 				connected: true,
 				roomCode: this.roomCode,
 				playersCount: players.length
 			});
-			this.requestPointerLockSafe();
-			this.emitHud();
+			this.loadArenaAsync(arenaId, {
+				blocksOverride: blocks,
+				showOverlay: true,
+				onComplete: () => {
+					for (const pu of puList) this.spawnPowerupVisual(pu);
+					if (rawActiveEvent && typeof rawActiveEvent === "object") {
+						const ae = rawActiveEvent;
+						this.activeEvent = {
+							kind: String(ae.kind ?? "low_gravity"),
+							remaining: Number(ae.remaining ?? 10),
+							duration: Number(ae.duration ?? 15)
+						};
+					} else this.activeEvent = null;
+					const sp = SPAWN_POINTS[this.selfSlotIndex % SPAWN_POINTS.length];
+					this.playerPos.set(sp.x, groundHeightAt(sp.x, sp.z, this.arenaId), sp.z);
+					this.playerVel.set(0, 0, 0);
+					this.playerYaw = sp.yaw;
+					this.targetYaw = sp.yaw;
+					this.playerPitch = 0;
+					this.targetPitch = 0;
+					this.playerHp = this.playerMaxHp;
+					this.playerShield = 0;
+					this.playerMana = this.playerMaxMana;
+					this.selfAlive = true;
+					for (const p of players) {
+						const pid = String(p.id ?? "");
+						if (pid === this.selfLanId) {
+							this.selfName = String(p.name ?? this.selfName);
+							this.playerHp = Number(p.hp ?? 100);
+							this.playerShield = Number(p.shield ?? 0);
+							this.selfAlive = p.alive !== false;
+							this.playerRounds = Number(p.roundsWon ?? 0);
+							this.selfKills = Number(p.kills ?? 0);
+						} else if (pid) this.applyRemotePlayerRecord(p);
+					}
+					this.phase = "playing";
+					if (this.fpHands) this.fpHands.root.visible = this.selfAlive;
+					this.pushFeed(`Joined LAN Arena ${this.roomCode}`, "#38bdf8");
+					this.requestPointerLockSafe();
+					this.emitHud();
+				}
+			});
 			return;
 		}
 		if (type === "player:joined") {
@@ -53816,8 +54273,8 @@ var SanctumEngine = class {
 				this.playerShield = shield;
 				this.selfAlive = alive;
 				if (!alive) {
-					this.fpHands.root.visible = false;
-					this.isCharging = false;
+					if (this.fpHands) this.fpHands.root.visible = false;
+					this.resetMovementAndInputState();
 				}
 				this.damageFlash = Math.min(1, this.damageFlash + .65);
 				this.shakeTrauma = Math.min(1, this.shakeTrauma + .45);
@@ -53874,6 +54331,7 @@ var SanctumEngine = class {
 			const won = this.lanMode === "teams" ? winnerTeam === this.selfTeam : winnerId === this.selfLanId;
 			this.roundWinner = winnerId || winnerTeam !== null ? won ? "player" : "rival" : "draw";
 			this.roundWinnerLabel = winnerLabel;
+			this.resetMovementAndInputState();
 			sanctumAudio.playRoundEnd(won);
 			if (matchOver) {
 				this.matchWinner = won ? "player" : "rival";
@@ -53885,15 +54343,17 @@ var SanctumEngine = class {
 			return;
 		}
 		if (type === "round:start") {
+			this.resetMovementAndInputState();
 			this.roundNumber = Number(msg.roundNumber ?? 1);
 			const newArena = sanitizeArenaId(msg.arenaId ?? this.arenaId);
-			this.rebuildArenaEnvironment(newArena);
+			const arenaChanged = newArena !== this.arenaId;
 			if (msg.lanMode === "teams" || msg.lanMode === "ffa") this.lanMode = msg.lanMode;
 			if (typeof msg.eventsEnabled === "boolean") this.eventsEnabled = msg.eventsEnabled;
 			const tr = msg.teamRounds;
 			if (tr && tr.length === 2) this.teamRounds = [Number(tr[0]), Number(tr[1])];
-			const blocks = msg.blocks ?? createInitialArenaBlocks(this.arenaId);
-			this.rebuildDestructibles(blocks);
+			const blocks = msg.blocks ?? createInitialArenaBlocks(newArena);
+			const puList = msg.powerups ?? [];
+			const players = msg.players ?? [];
 			this.clearProjectiles();
 			this.clearNovas();
 			this.clearMeteors();
@@ -53904,52 +54364,56 @@ var SanctumEngine = class {
 				aether: 0,
 				zephyr: 0
 			};
-			const puList = msg.powerups ?? [];
-			for (const pu of puList) this.spawnPowerupVisual(pu);
-			const players = msg.players ?? [];
-			const activeIds = /* @__PURE__ */ new Set();
-			for (const p of players) {
-				const pid = String(p.id ?? "");
-				activeIds.add(pid);
-				if (pid === this.selfLanId) {
-					this.selfSlotIndex = Number(p.slotIndex ?? this.selfSlotIndex);
-					this.selfTeam = Number(p.team ?? 0) === 1 ? 1 : 0;
-					this.isHost = Boolean(p.isHost);
-					this.playerPos.set(Number(p.x), Number(p.y), Number(p.z));
-					this.playerVel.set(0, 0, 0);
-					this.playerYaw = Number(p.yaw);
-					this.targetYaw = Number(p.yaw);
-					this.playerPitch = 0;
-					this.targetPitch = 0;
-					this.playerHp = Number(p.hp ?? 100);
-					this.playerShield = Number(p.shield ?? 0);
-					this.playerMana = this.playerMaxMana;
-					this.selfAlive = true;
-					this.playerRounds = Number(p.roundsWon ?? 0);
-					this.selfKills = Number(p.kills ?? 0);
-					this.slotCooldowns = [
-						0,
-						0,
-						0
-					];
-					this.wardCooldown = 0;
-					this.blinkCooldown = 0;
-				} else if (pid) this.applyRemotePlayerRecord(p);
-			}
-			for (const id of Array.from(this.remoteWizards.keys())) if (!activeIds.has(id)) {
-				const w = this.remoteWizards.get(id);
-				this.scene.remove(w.rig.root);
-				disposeObject3D(w.rig.root);
-				this.remoteWizards.delete(id);
-			}
-			this.roundWinner = null;
-			this.matchWinner = null;
-			this.roundWinnerLabel = null;
-			this.matchWinnerLabel = null;
-			this.phase = "playing";
-			this.fpHands.root.visible = true;
-			this.pushFeed(`Round ${this.roundNumber} — Fight!`, "#f59e0b");
-			this.emitHud();
+			this.loadArenaAsync(newArena, {
+				blocksOverride: blocks,
+				showOverlay: arenaChanged,
+				onComplete: () => {
+					for (const pu of puList) this.spawnPowerupVisual(pu);
+					const activeIds = /* @__PURE__ */ new Set();
+					for (const p of players) {
+						const pid = String(p.id ?? "");
+						activeIds.add(pid);
+						if (pid === this.selfLanId) {
+							this.selfSlotIndex = Number(p.slotIndex ?? this.selfSlotIndex);
+							this.selfTeam = Number(p.team ?? 0) === 1 ? 1 : 0;
+							this.isHost = Boolean(p.isHost);
+							this.playerPos.set(Number(p.x), Number(p.y), Number(p.z));
+							this.playerVel.set(0, 0, 0);
+							this.playerYaw = Number(p.yaw);
+							this.targetYaw = Number(p.yaw);
+							this.playerPitch = 0;
+							this.targetPitch = 0;
+							this.playerHp = Number(p.hp ?? 100);
+							this.playerShield = Number(p.shield ?? 0);
+							this.playerMana = this.playerMaxMana;
+							this.selfAlive = true;
+							this.playerRounds = Number(p.roundsWon ?? 0);
+							this.selfKills = Number(p.kills ?? 0);
+							this.slotCooldowns = [
+								0,
+								0,
+								0
+							];
+							this.wardCooldown = 0;
+							this.blinkCooldown = 0;
+						} else if (pid) this.applyRemotePlayerRecord(p);
+					}
+					for (const id of Array.from(this.remoteWizards.keys())) if (!activeIds.has(id)) {
+						const w = this.remoteWizards.get(id);
+						this.scene.remove(w.rig.root);
+						disposeObject3D(w.rig.root);
+						this.remoteWizards.delete(id);
+					}
+					this.roundWinner = null;
+					this.matchWinner = null;
+					this.roundWinnerLabel = null;
+					this.matchWinnerLabel = null;
+					this.phase = "playing";
+					if (this.fpHands) this.fpHands.root.visible = true;
+					this.pushFeed(`Round ${this.roundNumber} — Fight!`, "#f59e0b");
+					this.emitHud();
+				}
+			});
 		}
 	}
 	applyRemotePlayerRecord(p) {
@@ -53971,7 +54435,8 @@ var SanctumEngine = class {
 			isHost: Boolean(p.isHost)
 		});
 	}
-	resetRoundEntities(playerSlot) {
+	resetRoundEntities(playerSlot, rebuildBlocksAsync = true) {
+		this.resetMovementAndInputState();
 		this.clearProjectiles();
 		this.clearNovas();
 		this.clearMeteors();
@@ -53985,7 +54450,7 @@ var SanctumEngine = class {
 		this.soloPowerupTimer = 8;
 		this.soloEventTimer = 20;
 		this.soloMeteorSpawnAccum = 0;
-		this.rebuildDestructibles(createInitialArenaBlocks(this.arenaId));
+		if (rebuildBlocksAsync) this.loadArenaAsync(this.arenaId, { showOverlay: false });
 		const pSpawn = SPAWN_POINTS[playerSlot % SPAWN_POINTS.length];
 		const rSpawn = SPAWN_POINTS[(playerSlot + 1) % SPAWN_POINTS.length];
 		this.playerPos.set(pSpawn.x, groundHeightAt(pSpawn.x, pSpawn.z, this.arenaId), pSpawn.z);
@@ -54034,6 +54499,7 @@ var SanctumEngine = class {
 	}
 	finishSoloRound(winner) {
 		if (this.phase !== "playing") return;
+		this.resetMovementAndInputState();
 		this.roundWinner = winner;
 		if (winner === "player") {
 			this.playerRounds += 1;
@@ -54314,6 +54780,7 @@ var SanctumEngine = class {
 		this.activeNovas = [];
 	}
 	syncHandGems() {
+		if (!this.fpHands) return;
 		const spell = this.computedSpells[this.activeSlot];
 		this.fpHands.leftGemMat.emissive.setHex(spell.primaryHex);
 		this.fpHands.rightGemMat.emissive.setHex(spell.secondaryHex);
@@ -54606,6 +55073,7 @@ var SanctumEngine = class {
 		this.playerVel.z += kbDir.z * knockbackMag * .5;
 		if (this.playerHp <= 0) {
 			this.selfAlive = false;
+			this.resetMovementAndInputState();
 			this.pushFeed(`Defeated by ${sourceName}`, "#f43f5e");
 			this.finishSoloRound("rival");
 		}
@@ -54786,6 +55254,10 @@ var SanctumEngine = class {
 		return null;
 	}
 	getMoveDirection(out) {
+		if (this.phase !== "playing" || !this.selfAlive || this.isLoadingArena) {
+			out.set(0, 0, 0);
+			return;
+		}
 		let moveF = 0;
 		let moveR = 0;
 		if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) moveF += 1;
@@ -54888,7 +55360,7 @@ var SanctumEngine = class {
 	}
 	stepPlayer(dt) {
 		if (this.mode === "lan" && !this.selfAlive) {
-			this.fpHands.root.visible = false;
+			if (this.fpHands) this.fpHands.root.visible = false;
 			const orbitAng = this.elapsed * .28;
 			this.camera.position.set(Math.cos(orbitAng) * 22, 12.5 + Math.sin(this.elapsed * .5) * 1.2, Math.sin(orbitAng) * 22);
 			this.camera.lookAt(0, 2, 0);
@@ -55256,7 +55728,7 @@ var SanctumEngine = class {
 		}
 	}
 	animateFirstPersonHands(dt) {
-		if (!this.fpHands.root.visible) return;
+		if (!this.fpHands || !this.fpHands.root.visible) return;
 		const sway = Math.sin(this.elapsed * 2.6) * .014;
 		const charge = this.isCharging ? Math.min(1, this.chargeTime / .85) : 0;
 		this.fpHands.leftRing.rotation.z += dt * (2.2 + charge * 7);
@@ -55474,7 +55946,11 @@ var SanctumEngine = class {
 		for (const vis of this.destructibles.values()) disposeObject3D(vis.group);
 		if (this.arenaGroup) disposeObject3D(this.arenaGroup);
 		if (this.fpHands) disposeObject3D(this.fpHands.root);
-		this.textures.dispose();
+		this.sharedBlockMats?.dispose();
+		this.sharedBlockMats = null;
+		this.resourceLoader.dispose();
+		this.textures?.dispose();
+		this.textures = null;
 		this.renderer.dispose();
 		if (this.renderer.domElement.parentNode === this.container) this.container.removeChild(this.renderer.domElement);
 	}
@@ -55512,10 +55988,18 @@ var STRINGS = {
 		controls: "Controls",
 		languageToggle: "العربية",
 		arenaSelectLabel: "Select Arena",
-		touchHint: "Drag anywhere to aim · Hold Cast to charge & aim · Tap Controls above to customize",
+		touchHint: "Drag empty area to aim · Hold Cast to charge · Tap Controls above to customize",
 		desktopHint: "WASD Move · LMB Cast (Hold Charge) · RMB / F Parry · Shift Blink · 1–3 Spells · Q/E Weave · Esc Pause",
 		muteAudio: "Mute audio",
 		unmuteAudio: "Unmute audio",
+		loadingTitle: "Entering Sanctum",
+		loadingArena: "Loading {arena}",
+		loadingStageInit: "Awakening Arcane Renderer...",
+		loadingStageTextures: "Forging Stone & Rune Textures...",
+		loadingStageEnvironment: "Sculpting Floating Architecture...",
+		loadingStageArenaData: "Mapping Destructible Cover...",
+		loadingStageDestructibles: "Raising Sanctum Pillars...",
+		loadingStageShaders: "Igniting Spell Shaders...",
 		you: "YOU",
 		roundShort: "R",
 		roundLabel: "ROUND",
@@ -55661,10 +56145,18 @@ var STRINGS = {
 		controls: "التحكم",
 		languageToggle: "English",
 		arenaSelectLabel: "اختر الساحة",
-		touchHint: "اسحب في أي مكان للتصويب · اضغط مطولاً على الإلقاء للشحن · خصص الأزرار من التحكم",
+		touchHint: "اسحب المساحة الفارغة للتصويب · اضغط مطولاً على الإلقاء للشحن · خصص الأزرار من التحكم",
 		desktopHint: "WASD حركة · زر الفأرة الأيسر إلقاء · الأيمن/F صد · Shift انتقال · 1–3 تعاويذ · Q/E نسج · Esc إيقاف",
 		muteAudio: "كتم الصوت",
 		unmuteAudio: "تشغيل الصوت",
+		loadingTitle: "جاري دخول الملاذ",
+		loadingArena: "جاري تحميل {arena}",
+		loadingStageInit: "تجهيز محرك الرسوميات...",
+		loadingStageTextures: "توليد خامات الحجر والرون...",
+		loadingStageEnvironment: "بناء الساحة العائمة...",
+		loadingStageArenaData: "تخطيط الأعمدة والتحصينات...",
+		loadingStageDestructibles: "رفع الأعمدة القابلة للتدمير...",
+		loadingStageShaders: "تجهيز مؤثرات التعاويذ...",
 		you: "أنت",
 		roundShort: "ج",
 		roundLabel: "الجولة",
@@ -56909,6 +57401,7 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, lang, editMode = false, se
 	const lookSurfaceRef = (0, import_react.useRef)(null);
 	const joyBaseRef = (0, import_react.useRef)(null);
 	const joyKnobRef = (0, import_react.useRef)(null);
+	const claimedPointersRef = (0, import_react.useRef)(/* @__PURE__ */ new Set());
 	const joyPointerId = (0, import_react.useRef)(null);
 	const joyOrigin = (0, import_react.useRef)({
 		x: 0,
@@ -56925,31 +57418,104 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, lang, editMode = false, se
 	});
 	const lookEngaged = (0, import_react.useRef)(false);
 	const castPointerId = (0, import_react.useRef)(null);
-	const castOrigin = (0, import_react.useRef)({
-		x: 0,
-		y: 0
-	});
-	const castLast = (0, import_react.useRef)({
-		x: 0,
-		y: 0
-	});
-	const castEngaged = (0, import_react.useRef)(false);
 	const dragControlRef = (0, import_react.useRef)(null);
 	const onLookRef = (0, import_react.useRef)(onLook);
 	const onMoveRef = (0, import_react.useRef)(onMove);
+	const onCastReleaseRef = (0, import_react.useRef)(onCastRelease);
 	const editModeRef = (0, import_react.useRef)(editMode);
 	const deadzoneRef = (0, import_react.useRef)(settings.lookDeadzone);
 	onLookRef.current = onLook;
 	onMoveRef.current = onMove;
+	onCastReleaseRef.current = onCastRelease;
 	editModeRef.current = editMode;
 	deadzoneRef.current = settings.lookDeadzone;
+	const resetJoystickVisualAndInput = (0, import_react.useCallback)(() => {
+		if (joyPointerId.current !== null) {
+			claimedPointersRef.current.delete(joyPointerId.current);
+			joyPointerId.current = null;
+		}
+		if (joyKnobRef.current) joyKnobRef.current.style.transform = "translate3d(0px, 0px, 0)";
+		onMoveRef.current(0, 0);
+	}, []);
+	const resetAllActiveTouches = (0, import_react.useCallback)(() => {
+		resetJoystickVisualAndInput();
+		lookPointerId.current = null;
+		lookEngaged.current = false;
+		if (castPointerId.current !== null) {
+			claimedPointersRef.current.delete(castPointerId.current);
+			castPointerId.current = null;
+			onCastReleaseRef.current();
+		}
+		claimedPointersRef.current.clear();
+	}, [resetJoystickVisualAndInput]);
+	const claimButtonPointer = (e) => {
+		e.stopPropagation();
+		e.preventDefault();
+		claimedPointersRef.current.add(e.pointerId);
+		if (lookPointerId.current === e.pointerId) {
+			lookPointerId.current = null;
+			lookEngaged.current = false;
+		}
+		try {
+			e.currentTarget.setPointerCapture(e.pointerId);
+		} catch {}
+	};
+	const releaseButtonPointer = (e) => {
+		e.stopPropagation();
+		claimedPointersRef.current.delete(e.pointerId);
+	};
+	(0, import_react.useEffect)(() => {
+		const handleGlobalUp = (e) => {
+			claimedPointersRef.current.delete(e.pointerId);
+			if (joyPointerId.current === e.pointerId) resetJoystickVisualAndInput();
+			if (lookPointerId.current === e.pointerId) {
+				lookPointerId.current = null;
+				lookEngaged.current = false;
+			}
+			if (castPointerId.current === e.pointerId) {
+				castPointerId.current = null;
+				onCastReleaseRef.current();
+			}
+		};
+		const handleBlurOrHide = () => {
+			resetAllActiveTouches();
+		};
+		const handleVisibility = () => {
+			if (document.hidden) resetAllActiveTouches();
+		};
+		window.addEventListener("pointerup", handleGlobalUp);
+		window.addEventListener("pointercancel", handleGlobalUp);
+		window.addEventListener("blur", handleBlurOrHide);
+		document.addEventListener("visibilitychange", handleVisibility);
+		return () => {
+			window.removeEventListener("pointerup", handleGlobalUp);
+			window.removeEventListener("pointercancel", handleGlobalUp);
+			window.removeEventListener("blur", handleBlurOrHide);
+			document.removeEventListener("visibilitychange", handleVisibility);
+			resetAllActiveTouches();
+		};
+	}, [resetAllActiveTouches, resetJoystickVisualAndInput]);
+	(0, import_react.useEffect)(() => {
+		resetAllActiveTouches();
+	}, [
+		editMode,
+		hud.phase,
+		hud.roundNumber,
+		hud.selfAlive,
+		resetAllActiveTouches
+	]);
 	(0, import_react.useEffect)(() => {
 		const el = lookSurfaceRef.current;
 		if (!el) return;
 		const handleDown = (e) => {
 			if (editModeRef.current) return;
+			if (e.target !== el) return;
+			if (claimedPointersRef.current.has(e.pointerId)) return;
 			if (lookPointerId.current !== null) return;
-			el.setPointerCapture(e.pointerId);
+			e.preventDefault();
+			try {
+				el.setPointerCapture(e.pointerId);
+			} catch {}
 			lookPointerId.current = e.pointerId;
 			lookOrigin.current = {
 				x: e.clientX,
@@ -56964,6 +57530,7 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, lang, editMode = false, se
 		const handleMove = (e) => {
 			if (editModeRef.current) return;
 			if (lookPointerId.current !== e.pointerId) return;
+			if (claimedPointersRef.current.has(e.pointerId)) return;
 			const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [e];
 			const list = events.length > 0 ? events : [e];
 			const dz = deadzoneRef.current;
@@ -56996,13 +57563,15 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, lang, editMode = false, se
 		el.addEventListener("pointermove", handleMove);
 		el.addEventListener("pointerup", handleUp);
 		el.addEventListener("pointercancel", handleUp);
+		el.addEventListener("lostpointercapture", handleUp);
 		return () => {
 			el.removeEventListener("pointerdown", handleDown);
 			el.removeEventListener("pointermove", handleMove);
 			el.removeEventListener("pointerup", handleUp);
 			el.removeEventListener("pointercancel", handleUp);
+			el.removeEventListener("lostpointercapture", handleUp);
 		};
-	}, []);
+	}, [editMode]);
 	(0, import_react.useEffect)(() => {
 		const base = joyBaseRef.current;
 		if (!base) return;
@@ -57020,9 +57589,13 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, lang, editMode = false, se
 		};
 		const handleDown = (e) => {
 			if (editModeRef.current) return;
-			if (joyPointerId.current !== null) return;
 			e.stopPropagation();
-			base.setPointerCapture(e.pointerId);
+			e.preventDefault();
+			claimedPointersRef.current.add(e.pointerId);
+			if (joyPointerId.current !== null) return;
+			try {
+				base.setPointerCapture(e.pointerId);
+			} catch {}
 			joyPointerId.current = e.pointerId;
 			const rect = base.getBoundingClientRect();
 			joyOrigin.current = {
@@ -57034,36 +57607,28 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, lang, editMode = false, se
 		const handleMove = (e) => {
 			if (editModeRef.current) return;
 			if (joyPointerId.current !== e.pointerId) return;
+			e.stopPropagation();
 			updateKnob(e.clientX, e.clientY);
 		};
 		const handleUp = (e) => {
+			claimedPointersRef.current.delete(e.pointerId);
 			if (joyPointerId.current !== e.pointerId) return;
-			joyPointerId.current = null;
-			if (joyKnobRef.current) joyKnobRef.current.style.transform = "translate3d(0px, 0px, 0)";
-			onMoveRef.current(0, 0);
+			e.stopPropagation();
+			resetJoystickVisualAndInput();
 		};
 		base.addEventListener("pointerdown", handleDown);
 		base.addEventListener("pointermove", handleMove);
 		base.addEventListener("pointerup", handleUp);
 		base.addEventListener("pointercancel", handleUp);
+		base.addEventListener("lostpointercapture", handleUp);
 		return () => {
 			base.removeEventListener("pointerdown", handleDown);
 			base.removeEventListener("pointermove", handleMove);
 			base.removeEventListener("pointerup", handleUp);
 			base.removeEventListener("pointercancel", handleUp);
+			base.removeEventListener("lostpointercapture", handleUp);
 		};
-	}, []);
-	(0, import_react.useEffect)(() => {
-		if (editMode) {
-			joyPointerId.current = null;
-			lookPointerId.current = null;
-			castPointerId.current = null;
-			lookEngaged.current = false;
-			castEngaged.current = false;
-			onMove(0, 0);
-			if (joyKnobRef.current) joyKnobRef.current.style.transform = "translate3d(0px, 0px, 0)";
-		}
-	}, [editMode, onMove]);
+	}, [resetJoystickVisualAndInput]);
 	const startEditDrag = (id, e) => {
 		if (!editMode) return;
 		e.stopPropagation();
@@ -57130,7 +57695,7 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, lang, editMode = false, se
 				className: `pointer-events-auto fixed flex h-28 w-28 touch-none items-center justify-center rounded-full border-2 border-[#d4a459]/45 bg-[#120e1c]/50 ${editRingClass("joystick")}`,
 				children: [renderEditTag("joystick"), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 					ref: joyKnobRef,
-					className: "h-12 w-12 rounded-full border-2 border-[#f0c77c] bg-[#2a1f3f]/90 shadow-lg will-change-transform"
+					className: "pointer-events-none h-12 w-12 rounded-full border-2 border-[#f0c77c] bg-[#2a1f3f]/90 shadow-lg will-change-transform"
 				})]
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
@@ -57141,18 +57706,9 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, lang, editMode = false, se
 						startEditDrag("cast", e);
 						return;
 					}
-					e.stopPropagation();
-					e.currentTarget.setPointerCapture(e.pointerId);
+					claimButtonPointer(e);
+					if (castPointerId.current !== null) return;
 					castPointerId.current = e.pointerId;
-					castOrigin.current = {
-						x: e.clientX,
-						y: e.clientY
-					};
-					castLast.current = {
-						x: e.clientX,
-						y: e.clientY
-					};
-					castEngaged.current = settings.lookDeadzone <= 0;
 					onCastStart();
 				},
 				onPointerMove: (e) => {
@@ -57160,40 +57716,16 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, lang, editMode = false, se
 						moveEditDrag("cast", e);
 						return;
 					}
-					if (castPointerId.current !== e.pointerId) return;
-					const native = e.nativeEvent;
-					const coalesced = typeof native.getCoalescedEvents === "function" ? native.getCoalescedEvents() : [native];
-					const list = coalesced.length > 0 ? coalesced : [native];
-					const dz = Math.max(settings.lookDeadzone, 3);
-					let dx = 0;
-					let dy = 0;
-					for (let i = 0; i < list.length; i++) {
-						const pt = list[i];
-						if (!castEngaged.current) {
-							if (Math.hypot(pt.clientX - castOrigin.current.x, pt.clientY - castOrigin.current.y) < dz) continue;
-							castEngaged.current = true;
-							castLast.current = {
-								x: pt.clientX,
-								y: pt.clientY
-							};
-							continue;
-						}
-						dx += pt.clientX - castLast.current.x;
-						dy += pt.clientY - castLast.current.y;
-						castLast.current.x = pt.clientX;
-						castLast.current.y = pt.clientY;
-					}
-					if (dx !== 0 || dy !== 0) onLook(dx, dy);
+					e.stopPropagation();
 				},
 				onPointerUp: (e) => {
 					if (editMode) {
 						endEditDrag("cast", e);
 						return;
 					}
+					releaseButtonPointer(e);
 					if (castPointerId.current !== e.pointerId) return;
-					e.stopPropagation();
 					castPointerId.current = null;
-					castEngaged.current = false;
 					onCastRelease();
 				},
 				onPointerCancel: (e) => {
@@ -57201,18 +57733,28 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, lang, editMode = false, se
 						endEditDrag("cast", e);
 						return;
 					}
+					releaseButtonPointer(e);
 					if (castPointerId.current !== e.pointerId) return;
 					castPointerId.current = null;
-					castEngaged.current = false;
+					onCastRelease();
+				},
+				onLostPointerCapture: (e) => {
+					if (editMode) return;
+					releaseButtonPointer(e);
+					if (castPointerId.current !== e.pointerId) return;
+					castPointerId.current = null;
 					onCastRelease();
 				},
 				className: `pointer-events-auto fixed flex h-[74px] w-[74px] touch-none flex-col items-center justify-center rounded-full border-2 border-[#f5c778] bg-[#b8471c]/90 text-white shadow-[0_4px_18px_rgba(184,71,28,0.5)] ${editRingClass("cast")}`,
 				"aria-label": controlLabels.cast,
 				children: [
 					renderEditTag("cast"),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Flame, { size: 23 }),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Flame, {
+						size: 23,
+						className: "pointer-events-none"
+					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-						className: "font-display mt-0.5 text-[9px] font-bold tracking-wider uppercase",
+						className: "pointer-events-none font-display mt-0.5 text-[9px] font-bold tracking-wider uppercase",
 						children: t.castLabel
 					})
 				]
@@ -57225,19 +57767,43 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, lang, editMode = false, se
 						startEditDrag("ward", e);
 						return;
 					}
-					e.stopPropagation();
+					claimButtonPointer(e);
 					onWard();
 				},
-				onPointerMove: (e) => moveEditDrag("ward", e),
-				onPointerUp: (e) => endEditDrag("ward", e),
-				onPointerCancel: (e) => endEditDrag("ward", e),
+				onPointerMove: (e) => {
+					if (editMode) {
+						moveEditDrag("ward", e);
+						return;
+					}
+					e.stopPropagation();
+				},
+				onPointerUp: (e) => {
+					if (editMode) {
+						endEditDrag("ward", e);
+						return;
+					}
+					releaseButtonPointer(e);
+				},
+				onPointerCancel: (e) => {
+					if (editMode) {
+						endEditDrag("ward", e);
+						return;
+					}
+					releaseButtonPointer(e);
+				},
+				onLostPointerCapture: (e) => {
+					if (!editMode) releaseButtonPointer(e);
+				},
 				className: `pointer-events-auto fixed flex h-[60px] w-[60px] touch-none flex-col items-center justify-center rounded-full border-2 text-[9px] font-bold uppercase ${hud.wardActive ? "border-[#facc15] bg-[#3f3112]/90 text-[#fef08a]" : hud.wardCooldown > 0 ? "border-white/20 bg-[#141020]/70 text-[#8c7f72]" : "border-[#38bdf8] bg-[#10253a]/90 text-[#bae6fd]"} ${editRingClass("ward")}`,
 				"aria-label": controlLabels.ward,
 				children: [
 					renderEditTag("ward"),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Shield, { size: 18 }),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Shield, {
+						size: 18,
+						className: "pointer-events-none"
+					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-						className: "font-mono-num mt-0.5",
+						className: "pointer-events-none font-mono-num mt-0.5",
 						children: hud.wardCooldown > 0 ? hud.wardCooldown.toFixed(1) : t.parryLabel
 					})
 				]
@@ -57250,19 +57816,43 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, lang, editMode = false, se
 						startEditDrag("blink", e);
 						return;
 					}
-					e.stopPropagation();
+					claimButtonPointer(e);
 					onBlink();
 				},
-				onPointerMove: (e) => moveEditDrag("blink", e),
-				onPointerUp: (e) => endEditDrag("blink", e),
-				onPointerCancel: (e) => endEditDrag("blink", e),
+				onPointerMove: (e) => {
+					if (editMode) {
+						moveEditDrag("blink", e);
+						return;
+					}
+					e.stopPropagation();
+				},
+				onPointerUp: (e) => {
+					if (editMode) {
+						endEditDrag("blink", e);
+						return;
+					}
+					releaseButtonPointer(e);
+				},
+				onPointerCancel: (e) => {
+					if (editMode) {
+						endEditDrag("blink", e);
+						return;
+					}
+					releaseButtonPointer(e);
+				},
+				onLostPointerCapture: (e) => {
+					if (!editMode) releaseButtonPointer(e);
+				},
 				className: `pointer-events-auto fixed flex h-[54px] w-[54px] touch-none flex-col items-center justify-center rounded-full border text-[9px] font-bold ${hud.blinkCooldown > 0 ? "border-white/20 bg-[#141020]/70 text-[#8c7f72]" : "border-[#c084fc] bg-[#25163a]/90 text-[#e9d5ff]"} ${editRingClass("blink")}`,
 				"aria-label": controlLabels.blink,
 				children: [
 					renderEditTag("blink"),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wind, { size: 17 }),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wind, {
+						size: 17,
+						className: "pointer-events-none"
+					}),
 					hud.blinkCooldown > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-						className: "font-mono-num text-[9px]",
+						className: "pointer-events-none font-mono-num text-[9px]",
 						children: hud.blinkCooldown.toFixed(1)
 					})
 				]
@@ -57275,22 +57865,73 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, lang, editMode = false, se
 						startEditDrag("jump", e);
 						return;
 					}
-					e.stopPropagation();
+					claimButtonPointer(e);
 					onJump();
 				},
-				onPointerMove: (e) => moveEditDrag("jump", e),
-				onPointerUp: (e) => endEditDrag("jump", e),
-				onPointerCancel: (e) => endEditDrag("jump", e),
+				onPointerMove: (e) => {
+					if (editMode) {
+						moveEditDrag("jump", e);
+						return;
+					}
+					e.stopPropagation();
+				},
+				onPointerUp: (e) => {
+					if (editMode) {
+						endEditDrag("jump", e);
+						return;
+					}
+					releaseButtonPointer(e);
+				},
+				onPointerCancel: (e) => {
+					if (editMode) {
+						endEditDrag("jump", e);
+						return;
+					}
+					releaseButtonPointer(e);
+				},
+				onLostPointerCapture: (e) => {
+					if (!editMode) releaseButtonPointer(e);
+				},
 				className: `pointer-events-auto fixed flex h-[52px] w-[52px] touch-none items-center justify-center rounded-full border border-[#d4a459]/55 bg-[#161124]/85 text-[#f3e3c6] ${editRingClass("jump")}`,
 				"aria-label": controlLabels.jump,
-				children: [renderEditTag("jump"), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowUp, { size: 19 })]
+				children: [renderEditTag("jump"), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowUp, {
+					size: 19,
+					className: "pointer-events-none"
+				})]
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				style: wrapStyle("spells"),
-				onPointerDown: (e) => startEditDrag("spells", e),
-				onPointerMove: (e) => moveEditDrag("spells", e),
-				onPointerUp: (e) => endEditDrag("spells", e),
-				onPointerCancel: (e) => endEditDrag("spells", e),
+				onPointerDown: (e) => {
+					if (editMode) {
+						startEditDrag("spells", e);
+						return;
+					}
+					claimButtonPointer(e);
+				},
+				onPointerMove: (e) => {
+					if (editMode) {
+						moveEditDrag("spells", e);
+						return;
+					}
+					e.stopPropagation();
+				},
+				onPointerUp: (e) => {
+					if (editMode) {
+						endEditDrag("spells", e);
+						return;
+					}
+					releaseButtonPointer(e);
+				},
+				onPointerCancel: (e) => {
+					if (editMode) {
+						endEditDrag("spells", e);
+						return;
+					}
+					releaseButtonPointer(e);
+				},
+				onLostPointerCapture: (e) => {
+					if (!editMode) releaseButtonPointer(e);
+				},
 				className: `pointer-events-auto fixed flex touch-none items-center gap-1.5 rounded-md border border-[#d4a459]/35 bg-[#120e1c]/82 p-1.5 ${editRingClass("spells")}`,
 				children: [renderEditTag("spells"), grimoire.map((rec, idx) => {
 					const sp = computeSpell(rec);
@@ -57300,13 +57941,25 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, lang, editMode = false, se
 						type: "button",
 						onPointerDown: (e) => {
 							if (editMode) return;
-							e.stopPropagation();
+							claimButtonPointer(e);
 							onSelectSlot(idx);
 						},
-						className: `relative flex h-12 w-16 flex-col items-center justify-center overflow-hidden rounded border px-1 text-center ${selected ? "border-[#f0c77c] bg-[#241b3b]" : "border-white/15 bg-[#181326]/90"}`,
+						onPointerMove: (e) => {
+							if (!editMode) e.stopPropagation();
+						},
+						onPointerUp: (e) => {
+							if (!editMode) releaseButtonPointer(e);
+						},
+						onPointerCancel: (e) => {
+							if (!editMode) releaseButtonPointer(e);
+						},
+						onLostPointerCapture: (e) => {
+							if (!editMode) releaseButtonPointer(e);
+						},
+						className: `relative flex h-12 w-16 touch-none flex-col items-center justify-center overflow-hidden rounded border px-1 text-center ${selected ? "border-[#f0c77c] bg-[#241b3b]" : "border-white/15 bg-[#181326]/90"}`,
 						children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-center gap-0.5",
+								className: "pointer-events-none flex items-center gap-0.5",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RuneIcon, {
 									rune: rec.runeA,
 									size: 13
@@ -57316,11 +57969,11 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, lang, editMode = false, se
 								})]
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: "mt-0.5 w-full truncate text-[9px] font-bold text-[#f4eadc]",
+								className: "pointer-events-none mt-0.5 w-full truncate text-[9px] font-bold text-[#f4eadc]",
 								children: sp.name.split(" ")[0]
 							}),
 							cd > 0 && !editMode && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-								className: "font-mono-num absolute inset-0 flex items-center justify-center bg-[#0d0a14]/78 text-[10px] font-bold text-[#f5c778]",
+								className: "pointer-events-none font-mono-num absolute inset-0 flex items-center justify-center bg-[#0d0a14]/78 text-[10px] font-bold text-[#f5c778]",
 								children: cd.toFixed(1)
 							})
 						]
@@ -57329,10 +57982,37 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, lang, editMode = false, se
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				style: wrapStyle("weave"),
-				onPointerDown: (e) => startEditDrag("weave", e),
-				onPointerMove: (e) => moveEditDrag("weave", e),
-				onPointerUp: (e) => endEditDrag("weave", e),
-				onPointerCancel: (e) => endEditDrag("weave", e),
+				onPointerDown: (e) => {
+					if (editMode) {
+						startEditDrag("weave", e);
+						return;
+					}
+					claimButtonPointer(e);
+				},
+				onPointerMove: (e) => {
+					if (editMode) {
+						moveEditDrag("weave", e);
+						return;
+					}
+					e.stopPropagation();
+				},
+				onPointerUp: (e) => {
+					if (editMode) {
+						endEditDrag("weave", e);
+						return;
+					}
+					releaseButtonPointer(e);
+				},
+				onPointerCancel: (e) => {
+					if (editMode) {
+						endEditDrag("weave", e);
+						return;
+					}
+					releaseButtonPointer(e);
+				},
+				onLostPointerCapture: (e) => {
+					if (!editMode) releaseButtonPointer(e);
+				},
 				className: `pointer-events-auto fixed flex touch-none items-center gap-1 rounded-md border border-[#d4a459]/35 bg-[#120e1c]/82 p-1 ${editRingClass("weave")}`,
 				children: [
 					renderEditTag("weave"),
@@ -57340,10 +58020,22 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, lang, editMode = false, se
 						type: "button",
 						onPointerDown: (e) => {
 							if (editMode) return;
-							e.stopPropagation();
+							claimButtonPointer(e);
 							onCycleWeave("left");
 						},
-						className: "flex h-9 w-9 items-center justify-center rounded border border-white/15 bg-[#1d162e]",
+						onPointerMove: (e) => {
+							if (!editMode) e.stopPropagation();
+						},
+						onPointerUp: (e) => {
+							if (!editMode) releaseButtonPointer(e);
+						},
+						onPointerCancel: (e) => {
+							if (!editMode) releaseButtonPointer(e);
+						},
+						onLostPointerCapture: (e) => {
+							if (!editMode) releaseButtonPointer(e);
+						},
+						className: "flex h-9 w-9 touch-none items-center justify-center rounded border border-white/15 bg-[#1d162e]",
 						"aria-label": "Cycle left hand rune",
 						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(RuneIcon, {
 							rune: hud.weaveRunes[0],
@@ -57354,10 +58046,22 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, lang, editMode = false, se
 						type: "button",
 						onPointerDown: (e) => {
 							if (editMode) return;
-							e.stopPropagation();
+							claimButtonPointer(e);
 							onCycleWeave("right");
 						},
-						className: "flex h-9 w-9 items-center justify-center rounded border border-white/15 bg-[#1d162e]",
+						onPointerMove: (e) => {
+							if (!editMode) e.stopPropagation();
+						},
+						onPointerUp: (e) => {
+							if (!editMode) releaseButtonPointer(e);
+						},
+						onPointerCancel: (e) => {
+							if (!editMode) releaseButtonPointer(e);
+						},
+						onLostPointerCapture: (e) => {
+							if (!editMode) releaseButtonPointer(e);
+						},
+						className: "flex h-9 w-9 touch-none items-center justify-center rounded border border-white/15 bg-[#1d162e]",
 						"aria-label": "Cycle right hand rune",
 						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(RuneIcon, {
 							rune: hud.weaveRunes[1],
@@ -59395,6 +60099,75 @@ var LayoutEditorOverlay = ({ settings, selectedControl, lang, onChangeLanguage, 
 		]
 	});
 };
+// src/components/LoadingOverlay.tsx
+var LoadingOverlay = ({ loading, lang }) => {
+	if (!loading.active) return null;
+	const t = STRINGS[lang];
+	const arenaInfo = ARENA_I18N[lang][loading.arenaId];
+	const accentHex = ARENA_THEMES[loading.arenaId].accentHex;
+	const pct = Math.max(0, Math.min(100, Math.round(loading.progress)));
+	const stageLabelMap = {
+		init: t.loadingStageInit,
+		textures: t.loadingStageTextures,
+		environment: t.loadingStageEnvironment,
+		arena_data: t.loadingStageArenaData,
+		destructibles: t.loadingStageDestructibles,
+		shaders: t.loadingStageShaders
+	};
+	const titleText = loading.isInitial ? `${t.appTitleUpper} ${t.appTitleLower}` : t.loadingArena.replace("{arena}", arenaInfo.name);
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+		dir: lang === "ar" ? "rtl" : "ltr",
+		className: `pointer-events-auto fixed inset-0 z-50 flex items-center justify-center p-4 transition-opacity duration-200 ${loading.isInitial ? "bg-[#0e0c14]" : "bg-[#0b0912]/80 backdrop-blur-sm"}`,
+		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			className: "w-full max-w-md rounded-lg border border-[#d4a459]/45 bg-[#141020]/96 p-6 shadow-2xl",
+			children: [
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "flex items-center justify-between gap-3",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center gap-2.5",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "flex h-9 w-9 items-center justify-center rounded border bg-[#1d1630]",
+							style: { borderColor: accentHex },
+							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, {
+								size: 18,
+								style: { color: accentHex },
+								className: "animate-pulse"
+							})
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "font-display text-base font-extrabold tracking-[0.12em] text-[#f7e7c8] uppercase",
+							children: titleText
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "text-[11px] text-[#b8aa98]",
+							children: loading.isInitial ? arenaInfo.name : arenaInfo.trait
+						})] })]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+						className: "font-mono-num text-lg font-bold",
+						style: { color: accentHex },
+						children: [pct, "%"]
+					})]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+					className: "mt-4 h-2.5 w-full overflow-hidden rounded-full border border-white/10 bg-[#0b0813]",
+					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "h-full rounded-full transition-[width] duration-150 ease-out",
+						style: {
+							width: `${pct}%`,
+							backgroundColor: accentHex,
+							boxShadow: `0 0 14px ${accentHex}`
+						}
+					})
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "mt-2.5 flex items-center justify-between text-[11px] text-[#cfc1ae]",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: stageLabelMap[loading.stage] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+						className: "font-mono-num text-[10px] tracking-wider text-[#9c8e7d] uppercase",
+						children: arenaInfo.name
+					})]
+				})
+			]
+		})
+	});
+};
 // src/hooks/usePWAInstall.ts
 function usePWAInstall() {
 	const [deferredPrompt, setDeferredPrompt] = (0, import_react.useState)(null);
@@ -59957,6 +60730,13 @@ function App() {
 	const [controlsSettings, setControlsSettings] = (0, import_react.useState)(() => loadControlsSettings());
 	const [selectedArenaId, setSelectedArenaId] = (0, import_react.useState)(() => loadControlsSettings().preferredArenaId);
 	const [eventsEnabled, setEventsEnabled] = (0, import_react.useState)(true);
+	const [loading, setLoading] = (0, import_react.useState)(() => ({
+		active: true,
+		isInitial: true,
+		arenaId: loadControlsSettings().preferredArenaId,
+		progress: 4,
+		stage: "init"
+	}));
 	const [layoutEditorOpen, setLayoutEditorOpen] = (0, import_react.useState)(false);
 	const [draftSettings, setDraftSettings] = (0, import_react.useState)(() => loadControlsSettings());
 	const [selectedControl, setSelectedControl] = (0, import_react.useState)("cast");
@@ -59986,9 +60766,13 @@ function App() {
 	(0, import_react.useEffect)(() => {
 		const mountEl = canvasMountRef.current;
 		if (!mountEl) return;
+		const initialCfg = controlsSettingsRef.current;
 		const engine = new SanctumEngine(mountEl, {
 			onHudUpdate: (snapshot) => {
 				setHud(snapshot);
+			},
+			onLoadingProgress: (progress) => {
+				setLoading(progress);
 			},
 			onGrimoireChange: (recipes) => {
 				setGrimoire([
@@ -60004,8 +60788,7 @@ function App() {
 					setLanOpen(false);
 				}
 			}
-		});
-		const initialCfg = controlsSettingsRef.current;
+		}, initialCfg.preferredArenaId);
 		engine.setCameraSettings({
 			sensitivity: initialCfg.lookSensitivity,
 			deadzone: initialCfg.lookDeadzone,
@@ -60018,7 +60801,6 @@ function App() {
 			gyroSensitivity: initialCfg.gyroSensitivity,
 			graphicsQuality: initialCfg.graphicsQuality
 		});
-		engine.setArena(initialCfg.preferredArenaId);
 		engineRef.current = engine;
 		return () => {
 			stopNativeLanHost();
@@ -60287,7 +61069,11 @@ function App() {
 				errorMessage: lanError,
 				initialRoomCode
 			}),
-			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(OfflineIndicator, { lang })
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(OfflineIndicator, { lang }),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(LoadingOverlay, {
+				loading,
+				lang
+			})
 		]
 	});
 }

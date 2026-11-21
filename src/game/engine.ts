@@ -17,6 +17,8 @@ import {
   buildPowerUpRelicMesh,
   buildSanctumEnvironment,
   buildWizardRig,
+  createDestructibleSharedMaterials,
+  DestructibleSharedMaterials,
   DestructibleVisual,
   disposeObject3D,
   FirstPersonHandsRig,
@@ -25,9 +27,10 @@ import {
   updateWizardNameplate,
   WizardRig,
 } from './models';
+import { AsyncResourceLoader } from './resourceLoader';
 import { buildWsUrl } from './serverConfig';
 import { computeSpell, DEFAULT_GRIMOIRE, RUNE_META, RUNE_ORDER } from './spells';
-import { buildProceduralTextures, ProceduralTexturePack } from './textures';
+import { ProceduralTexturePack } from './textures';
 import {
   ActiveArenaEvent,
   ActiveBuffs,
@@ -42,6 +45,8 @@ import {
   HudSnapshot,
   KillFeedItem,
   LanMatchMode,
+  LoadingProgress,
+  LoadingStage,
   PowerUpKind,
   PowerUpState,
   RuneType,
@@ -162,6 +167,7 @@ interface DynamicFlash {
 
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
+  onLoadingProgress?: (progress: LoadingProgress) => void;
   onGrimoireChange?: (recipes: [SpellRecipe, SpellRecipe, SpellRecipe]) => void;
   onLanStatus?: (status: {
     connected: boolean;
@@ -179,7 +185,14 @@ export class SanctumEngine {
   private renderer!: THREE.WebGLRenderer;
   private scene!: THREE.Scene;
   private camera!: THREE.PerspectiveCamera;
-  private textures!: ProceduralTexturePack;
+  private textures: ProceduralTexturePack | null = null;
+  private resourceLoader = new AsyncResourceLoader();
+  private sharedBlockMats: DestructibleSharedMaterials | null = null;
+  private isBooted = false;
+  private isLoadingArena = true;
+  private arenaLoadToken = 0;
+  private pendingInitialArenaId: ArenaId = 'sanctum';
+  private lastTouchActivity = 0;
 
   // Lighting refs (updated dynamically on arena switch & events)
   private hemiLight!: THREE.HemisphereLight;
@@ -190,10 +203,10 @@ export class SanctumEngine {
 
   // Environment & Actors
   private arenaId: ArenaId = 'sanctum';
-  private arenaGroup!: THREE.Group;
+  private arenaGroup: THREE.Group | null = null;
   private braziers: THREE.Mesh[] = [];
   private floaters: THREE.Object3D[] = [];
-  private fpHands!: FirstPersonHandsRig;
+  private fpHands: FirstPersonHandsRig | null = null;
   private remoteWizards = new Map<string, RemoteWizardActor>();
   private destructibles = new Map<string, DestructibleVisual>();
   private powerups = new Map<string, PowerUpVisual>();
@@ -350,24 +363,171 @@ export class SanctumEngine {
   private pingTimer = 0;
   private lastGyroTime = 0;
 
-  constructor(container: HTMLElement, callbacks: EngineCallbacks) {
+  constructor(
+    container: HTMLElement,
+    callbacks: EngineCallbacks,
+    initialArenaId: ArenaId = 'sanctum'
+  ) {
     this.container = container;
     this.callbacks = callbacks;
+    this.arenaId = sanitizeArenaId(initialArenaId);
+    this.pendingInitialArenaId = this.arenaId;
     this.isSoftwareGl = this.detectSoftwareGl();
 
     this.initRendererAndScene();
     this.initLighting();
     this.initPools();
-    this.initWorldAndActors();
     this.bindEvents();
-
-    if (!this.isSoftwareGl) {
-      this.renderer.compile(this.scene, this.camera);
-    }
 
     this.lastTime = performance.now();
     this.emitHud();
     this.tick();
+    void this.bootAsync();
+  }
+
+  private nextFrame(): Promise<void> {
+    return new Promise((resolve) => {
+      requestAnimationFrame(() => resolve());
+    });
+  }
+
+  private emitLoading(
+    active: boolean,
+    isInitial: boolean,
+    arenaId: ArenaId,
+    progress: number,
+    stage: LoadingStage
+  ): void {
+    if (this.disposed) return;
+    this.callbacks.onLoadingProgress?.({
+      active,
+      isInitial,
+      arenaId,
+      progress: Math.max(0, Math.min(100, progress)),
+      stage,
+    });
+  }
+
+  private async bootAsync(): Promise<void> {
+    const targetArena = this.pendingInitialArenaId;
+    const token = ++this.arenaLoadToken;
+    this.isLoadingArena = true;
+    this.emitLoading(true, true, targetArena, 6, 'init');
+    await this.nextFrame();
+    if (this.disposed) return;
+
+    // 1. Off-thread Web Worker procedural texture generation (zero main-thread freeze)
+    this.emitLoading(true, true, targetArena, 12, 'textures');
+    const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    this.textures = await this.resourceLoader.loadProceduralTextures(maxAniso, (ratio) => {
+      this.emitLoading(true, true, targetArena, 12 + ratio * 46, 'textures');
+    });
+    if (this.disposed) return;
+
+    await this.nextFrame();
+    if (this.disposed) return;
+
+    // 2. Environment lighting cubemap & First-person arcane gauntlets
+    this.emitLoading(true, true, targetArena, 62, 'environment');
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+
+    this.fpHands = buildFirstPersonHands();
+    this.camera.add(this.fpHands.root);
+    this.fpHands.root.visible = false;
+    this.syncHandGems();
+
+    await this.nextFrame();
+    if (this.disposed) return;
+
+    // 3. Off-thread Web Worker arena layout & horizon crag computation
+    const resolvedArena = this.pendingInitialArenaId;
+    this.emitLoading(true, true, resolvedArena, 68, 'arena_data');
+    const prepared = await this.resourceLoader.prepareArena(resolvedArena, (ratio) => {
+      this.emitLoading(true, true, resolvedArena, 68 + ratio * 10, 'arena_data');
+    });
+    if (this.disposed) return;
+
+    await this.nextFrame();
+    if (this.disposed) return;
+
+    // 4. Assemble arena architecture
+    this.emitLoading(true, true, resolvedArena, 80, 'environment');
+    this.arenaId = resolvedArena;
+    this.applyArenaTheme(resolvedArena);
+    this.sharedBlockMats?.dispose();
+    this.sharedBlockMats = createDestructibleSharedMaterials(resolvedArena);
+    const env = buildSanctumEnvironment(this.textures, this.isSoftwareGl, resolvedArena, {
+      count: prepared.cragCount,
+      matrices: prepared.cragMatrices,
+      colors: prepared.cragColors,
+    });
+    this.arenaGroup = env.group;
+    this.braziers = env.braziers;
+    this.floaters = env.floaters;
+    this.scene.add(this.arenaGroup);
+
+    await this.nextFrame();
+    if (this.disposed) return;
+
+    // 5. Time-sliced destructible architecture upload (6 blocks per frame)
+    this.emitLoading(true, true, resolvedArena, 83, 'destructibles');
+    await this.rebuildDestructiblesAsync(prepared.blocks, token, (ratio) => {
+      this.emitLoading(true, true, resolvedArena, 83 + ratio * 12, 'destructibles');
+    });
+    if (this.disposed) return;
+
+    // 6. Rival showcase wizard & async shader pre-compilation
+    this.emitLoading(true, true, resolvedArena, 96, 'shaders');
+    const ai = this.ensureSoloAiWizard();
+    if (this.phase === 'title') {
+      ai.pos.set(0, groundHeightAt(0, -10, resolvedArena), -10);
+      ai.targetPos.copy(ai.pos);
+      ai.rig.root.position.copy(ai.pos);
+    }
+
+    await this.nextFrame();
+    if (this.disposed) return;
+
+    if (!this.isSoftwareGl) {
+      try {
+        if (typeof this.renderer.compileAsync === 'function') {
+          await this.renderer.compileAsync(this.scene, this.camera);
+        } else {
+          this.renderer.compile(this.scene, this.camera);
+        }
+      } catch {
+        // ignore shader prewarm fallback
+      }
+    }
+    if (this.disposed) return;
+
+    this.isBooted = true;
+    this.isLoadingArena = false;
+    this.lastTime = performance.now();
+    this.emitLoading(true, true, resolvedArena, 100, 'shaders');
+    await this.nextFrame();
+    if (this.disposed) return;
+    this.emitLoading(false, true, resolvedArena, 100, 'shaders');
+    this.emitHud();
+
+    // If user selected another arena while initial boot was running, transition to it now
+    if (this.pendingInitialArenaId !== resolvedArena) {
+      void this.loadArenaAsync(this.pendingInitialArenaId, {
+        showOverlay: true,
+        onComplete: () => {
+          if (this.phase === 'title') {
+            const w = this.remoteWizards.get(this.soloAiId);
+            if (w) {
+              w.pos.set(0, groundHeightAt(0, -10, this.arenaId), -10);
+              w.targetPos.copy(w.pos);
+              w.rig.root.position.copy(w.pos);
+            }
+          }
+        },
+      });
+    }
   }
 
   private detectSoftwareGl(): boolean {
@@ -411,10 +571,6 @@ export class SanctumEngine {
     this.scene.background = this.baseSkyColor.clone();
     this.scene.fog = new THREE.FogExp2(theme.fogHex, theme.fogDensity);
 
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmrem.dispose();
-
     this.camera = new THREE.PerspectiveCamera(
       76,
       (this.container.clientWidth || window.innerWidth) /
@@ -423,9 +579,6 @@ export class SanctumEngine {
       320
     );
     this.scene.add(this.camera);
-
-    const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
-    this.textures = buildProceduralTextures(maxAniso);
     this.applyGraphicsQuality();
   }
 
@@ -521,22 +674,6 @@ export class SanctumEngine {
     this.scene.add(this.particleMesh);
   }
 
-  private initWorldAndActors(): void {
-    const env = buildSanctumEnvironment(this.textures, this.isSoftwareGl, this.arenaId);
-    this.arenaGroup = env.group;
-    this.braziers = env.braziers;
-    this.floaters = env.floaters;
-    this.scene.add(this.arenaGroup);
-
-    this.fpHands = buildFirstPersonHands();
-    this.camera.add(this.fpHands.root);
-    this.fpHands.root.visible = false;
-    this.syncHandGems();
-
-    this.ensureSoloAiWizard();
-    this.rebuildDestructibles(createInitialArenaBlocks(this.arenaId));
-  }
-
   private applyArenaTheme(arenaId: ArenaId): void {
     const theme = ARENA_THEMES[arenaId];
     this.baseSkyColor.setHex(theme.skyHex);
@@ -582,48 +719,184 @@ export class SanctumEngine {
     }
   }
 
-  private rebuildArenaEnvironment(arenaId: ArenaId): void {
-    const sanitized = sanitizeArenaId(arenaId);
-    if (this.arenaId === sanitized && this.arenaGroup) return;
-    this.arenaId = sanitized;
-
-    if (this.arenaGroup) {
-      this.scene.remove(this.arenaGroup);
-      disposeObject3D(this.arenaGroup);
-    }
-
-    this.applyArenaTheme(sanitized);
-    const env = buildSanctumEnvironment(this.textures, this.isSoftwareGl, sanitized);
-    this.arenaGroup = env.group;
-    this.braziers = env.braziers;
-    this.floaters = env.floaters;
-    this.scene.add(this.arenaGroup);
-  }
-
-  private rebuildDestructibles(blueprints: DestructibleBlueprint[]): void {
+  private clearDestructibles(): void {
     for (const vis of this.destructibles.values()) {
       this.scene.remove(vis.group);
       disposeObject3D(vis.group);
     }
     this.destructibles.clear();
+  }
+
+  /**
+   * Time-sliced destructible block creation (6 blocks per animation frame)
+   * so switching or resetting arenas never stalls the main UI thread.
+   */
+  private async rebuildDestructiblesAsync(
+    blueprints: DestructibleBlueprint[],
+    token: number,
+    onProgress?: (ratio: number) => void
+  ): Promise<boolean> {
+    if (!this.textures) return false;
+    this.clearDestructibles();
     this.blocksDestroyed = 0;
     this.totalInitialBlocks = blueprints.length;
 
-    for (const bp of blueprints) {
+    const total = Math.max(1, blueprints.length);
+    const batchSize = 6;
+    for (let i = 0; i < blueprints.length; i++) {
+      if (this.disposed || token !== this.arenaLoadToken) return false;
+      const bp = blueprints[i];
       if (bp.destroyed) {
         this.blocksDestroyed += 1;
-        continue;
+      } else {
+        const vis = buildDestructibleBlockMesh(
+          bp,
+          this.textures,
+          this.isSoftwareGl,
+          this.arenaId,
+          this.sharedBlockMats ?? undefined
+        );
+        this.updateBlockDamageVisual(vis);
+        this.destructibles.set(bp.id, vis);
+        this.scene.add(vis.group);
       }
-      const vis = buildDestructibleBlockMesh(bp, this.textures, this.isSoftwareGl, this.arenaId);
-      this.updateBlockDamageVisual(vis);
-      this.destructibles.set(bp.id, vis);
-      this.scene.add(vis.group);
+
+      if ((i + 1) % batchSize === 0 || i === blueprints.length - 1) {
+        onProgress?.((i + 1) / total);
+        await this.nextFrame();
+      }
     }
+    return !this.disposed && token === this.arenaLoadToken;
+  }
+
+  private async loadArenaAsync(
+    arenaId: ArenaId,
+    opts?: {
+      blocksOverride?: DestructibleBlueprint[];
+      showOverlay?: boolean;
+      forceRebuildEnv?: boolean;
+      onComplete?: () => void;
+    }
+  ): Promise<void> {
+    const sanitized = sanitizeArenaId(arenaId);
+    const showOverlay = opts?.showOverlay ?? true;
+
+    if (!this.isBooted || !this.textures) {
+      this.pendingInitialArenaId = sanitized;
+      return;
+    }
+
+    const token = ++this.arenaLoadToken;
+    const needsEnvRebuild =
+      Boolean(opts?.forceRebuildEnv) || this.arenaId !== sanitized || !this.arenaGroup;
+
+    this.isLoadingArena = true;
+    this.resetMovementAndInputState();
+
+    if (showOverlay) {
+      this.emitLoading(true, false, sanitized, 8, 'arena_data');
+      await this.nextFrame();
+      if (this.disposed || token !== this.arenaLoadToken) return;
+    }
+
+    // 1. Off-thread Web Worker prepares arena blueprint & crag transforms
+    const prepared = await this.resourceLoader.prepareArena(sanitized, (ratio) => {
+      if (showOverlay) {
+        this.emitLoading(true, false, sanitized, 10 + ratio * 28, 'arena_data');
+      }
+    });
+    if (this.disposed || token !== this.arenaLoadToken) return;
+
+    // 2. Rebuild arena environment if switching maps
+    if (needsEnvRebuild) {
+      if (showOverlay) {
+        this.emitLoading(true, false, sanitized, 42, 'environment');
+        await this.nextFrame();
+        if (this.disposed || token !== this.arenaLoadToken) return;
+      }
+
+      this.clearDestructibles();
+      if (this.arenaGroup) {
+        this.scene.remove(this.arenaGroup);
+        disposeObject3D(this.arenaGroup);
+        this.arenaGroup = null;
+      }
+      this.sharedBlockMats?.dispose();
+      this.sharedBlockMats = createDestructibleSharedMaterials(sanitized);
+
+      this.arenaId = sanitized;
+      this.applyArenaTheme(sanitized);
+
+      const env = buildSanctumEnvironment(this.textures, this.isSoftwareGl, sanitized, {
+        count: prepared.cragCount,
+        matrices: prepared.cragMatrices,
+        colors: prepared.cragColors,
+      });
+      this.arenaGroup = env.group;
+      this.braziers = env.braziers;
+      this.floaters = env.floaters;
+      this.scene.add(this.arenaGroup);
+
+      if (showOverlay) {
+        this.emitLoading(true, false, sanitized, 56, 'destructibles');
+        await this.nextFrame();
+        if (this.disposed || token !== this.arenaLoadToken) return;
+      }
+    } else if (showOverlay) {
+      this.emitLoading(true, false, sanitized, 52, 'destructibles');
+      await this.nextFrame();
+      if (this.disposed || token !== this.arenaLoadToken) return;
+    }
+
+    // 3. Time-sliced destructible block upload (6 blocks per frame)
+    const blocks = opts?.blocksOverride ?? prepared.blocks;
+    const builtOk = await this.rebuildDestructiblesAsync(blocks, token, (ratio) => {
+      if (showOverlay) {
+        this.emitLoading(true, false, sanitized, 56 + ratio * 36, 'destructibles');
+      }
+    });
+    if (!builtOk) return;
+
+    // 4. Async shader warm-up on map change
+    if (needsEnvRebuild && !this.isSoftwareGl) {
+      if (showOverlay) {
+        this.emitLoading(true, false, sanitized, 95, 'shaders');
+        await this.nextFrame();
+        if (this.disposed || token !== this.arenaLoadToken) return;
+      }
+      try {
+        if (typeof this.renderer.compileAsync === 'function') {
+          await this.renderer.compileAsync(this.scene, this.camera);
+        } else {
+          this.renderer.compile(this.scene, this.camera);
+        }
+      } catch {
+        // ignore
+      }
+    }
+    if (this.disposed || token !== this.arenaLoadToken) return;
+
+    opts?.onComplete?.();
+    this.isLoadingArena = false;
+    this.lastTime = performance.now();
+    if (showOverlay) {
+      this.emitLoading(true, false, sanitized, 100, 'shaders');
+      await this.nextFrame();
+      if (this.disposed || token !== this.arenaLoadToken) return;
+      this.emitLoading(false, false, sanitized, 100, 'shaders');
+    }
+    this.emitHud();
   }
 
   private spawnSingleDestructible(bp: DestructibleBlueprint): void {
-    if (this.destructibles.has(bp.id)) return;
-    const vis = buildDestructibleBlockMesh(bp, this.textures, this.isSoftwareGl, this.arenaId);
+    if (!this.textures || this.destructibles.has(bp.id)) return;
+    const vis = buildDestructibleBlockMesh(
+      bp,
+      this.textures,
+      this.isSoftwareGl,
+      this.arenaId,
+      this.sharedBlockMats ?? undefined
+    );
     vis.group.position.y = bp.y - bp.height;
     this.destructibles.set(bp.id, vis);
     this.scene.add(vis.group);
@@ -714,6 +987,9 @@ export class SanctumEngine {
       return existing;
     }
 
+    if (!this.textures) {
+      throw new Error('Textures not yet loaded');
+    }
     const rig = buildWizardRig(this.textures, this.isSoftwareGl, accent, data.name);
     rig.root.position.set(data.x, data.y, data.z);
     rig.root.visible = data.alive ?? data.hp > 0;
@@ -770,19 +1046,39 @@ export class SanctumEngine {
 
   // ==================== PUBLIC API FOR REACT UI ====================
 
+  private resetMovementAndInputState(): void {
+    this.touchMoveX = 0;
+    this.touchMoveY = 0;
+    this.keys.clear();
+    this.isCharging = false;
+    this.chargeTime = 0;
+    this.mouseDragLook = false;
+    this.jumpBufferTimer = 0;
+  }
+
   public setArena(arenaId: ArenaId): void {
     const sanitized = sanitizeArenaId(arenaId);
-    this.rebuildArenaEnvironment(sanitized);
-    if (this.phase === 'title') {
-      this.rebuildDestructibles(createInitialArenaBlocks(sanitized));
-      const ai = this.remoteWizards.get(this.soloAiId);
-      if (ai) {
-        ai.pos.set(0, groundHeightAt(0, -10, sanitized), -10);
-        ai.targetPos.copy(ai.pos);
-        ai.rig.root.position.copy(ai.pos);
-      }
+    if (!this.isBooted) {
+      this.pendingInitialArenaId = sanitized;
+      return;
     }
-    this.emitHud();
+    if (this.arenaId === sanitized && this.arenaGroup && !this.isLoadingArena) {
+      this.emitHud();
+      return;
+    }
+    void this.loadArenaAsync(sanitized, {
+      showOverlay: true,
+      onComplete: () => {
+        if (this.phase === 'title') {
+          const ai = this.remoteWizards.get(this.soloAiId);
+          if (ai) {
+            ai.pos.set(0, groundHeightAt(0, -10, sanitized), -10);
+            ai.targetPos.copy(ai.pos);
+            ai.rig.root.position.copy(ai.pos);
+          }
+        }
+      },
+    });
   }
 
   public setEventsEnabled(enabled: boolean): void {
@@ -817,34 +1113,42 @@ export class SanctumEngine {
   public startSoloMatch(arenaId?: ArenaId, eventsEnabled?: boolean): void {
     this.disconnectLan();
     sanctumAudio.unlock();
-    if (arenaId) this.rebuildArenaEnvironment(arenaId);
+    this.resetMovementAndInputState();
+    const targetArena = sanitizeArenaId(arenaId ?? this.arenaId);
     if (typeof eventsEnabled === 'boolean') this.eventsEnabled = eventsEnabled;
 
-    this.mode = 'solo';
-    this.lanMode = 'ffa';
-    this.selfName = 'You';
-    this.selfTeam = 0;
-    this.selfAlive = true;
-    this.selfKills = 0;
-    this.isHost = true;
-    this.roundNumber = 1;
-    this.playerRounds = 0;
-    this.rivalRounds = 0;
-    this.teamRounds = [0, 0];
-    this.parryCount = 0;
-    this.matchWinner = null;
-    this.roundWinnerLabel = null;
-    this.matchWinnerLabel = null;
-    this.feed = [];
+    const finalizeSoloStart = () => {
+      this.mode = 'solo';
+      this.lanMode = 'ffa';
+      this.selfName = 'You';
+      this.selfTeam = 0;
+      this.selfAlive = true;
+      this.selfKills = 0;
+      this.isHost = true;
+      this.roundNumber = 1;
+      this.playerRounds = 0;
+      this.rivalRounds = 0;
+      this.teamRounds = [0, 0];
+      this.parryCount = 0;
+      this.matchWinner = null;
+      this.roundWinnerLabel = null;
+      this.matchWinnerLabel = null;
+      this.feed = [];
 
-    this.clearRemoteWizards();
-    this.ensureSoloAiWizard();
-    this.resetRoundEntities(0);
-    this.phase = 'playing';
-    this.fpHands.root.visible = true;
-    this.pushFeed('Duel begun — Parry, shatter cover, or claim relics!', '#f59e0b');
-    this.requestPointerLockSafe();
-    this.emitHud();
+      this.clearRemoteWizards();
+      this.ensureSoloAiWizard();
+      this.resetRoundEntities(0, false);
+      this.phase = 'playing';
+      if (this.fpHands) this.fpHands.root.visible = true;
+      this.pushFeed('Duel begun — Parry, shatter cover, or claim relics!', '#f59e0b');
+      this.requestPointerLockSafe();
+      this.emitHud();
+    };
+
+    void this.loadArenaAsync(targetArena, {
+      showOverlay: true,
+      onComplete: finalizeSoloStart,
+    });
   }
 
   public connectLan(
@@ -951,9 +1255,10 @@ export class SanctumEngine {
   public returnToTitle(): void {
     this.disconnectLan();
     this.exitPointerLockSafe();
+    this.resetMovementAndInputState();
     this.phase = 'title';
     this.mode = 'solo';
-    this.fpHands.root.visible = false;
+    if (this.fpHands) this.fpHands.root.visible = false;
     this.clearProjectiles();
     this.clearNovas();
     this.clearMeteors();
@@ -961,12 +1266,17 @@ export class SanctumEngine {
     this.activeEvent = null;
     this.buffs = { overdrive: 0, aether: 0, zephyr: 0 };
     this.applyArenaTheme(this.arenaId);
-    this.rebuildDestructibles(createInitialArenaBlocks(this.arenaId));
     this.clearRemoteWizards();
-    const ai = this.ensureSoloAiWizard();
-    ai.pos.set(0, groundHeightAt(0, -10, this.arenaId), -10);
-    ai.targetPos.copy(ai.pos);
-    ai.rig.root.position.copy(ai.pos);
+    void this.loadArenaAsync(this.arenaId, {
+      showOverlay: false,
+      onComplete: () => {
+        if (this.phase !== 'title') return;
+        const ai = this.ensureSoloAiWizard();
+        ai.pos.set(0, groundHeightAt(0, -10, this.arenaId), -10);
+        ai.targetPos.copy(ai.pos);
+        ai.rig.root.position.copy(ai.pos);
+      },
+    });
     this.emitHud();
   }
 
@@ -974,8 +1284,7 @@ export class SanctumEngine {
     if (this.phase !== 'playing' && this.phase !== 'paused') return;
     this.phase = paused ? 'paused' : 'playing';
     if (paused) {
-      this.keys.clear();
-      this.isCharging = false;
+      this.resetMovementAndInputState();
       this.exitPointerLockSafe();
     } else {
       this.requestPointerLockSafe();
@@ -1046,12 +1355,19 @@ export class SanctumEngine {
 
   // Android / Touch Input Bridges
   public setTouchMove(nx: number, ny: number): void {
+    this.lastTouchActivity = performance.now();
+    if (this.phase !== 'playing' || !this.selfAlive || this.isLoadingArena) {
+      this.touchMoveX = 0;
+      this.touchMoveY = 0;
+      return;
+    }
     this.touchMoveX = THREE.MathUtils.clamp(nx, -1, 1);
     this.touchMoveY = THREE.MathUtils.clamp(ny, -1, 1);
   }
 
   public addTouchLook(dx: number, dy: number): void {
-    if (this.phase !== 'playing' || !this.selfAlive) return;
+    this.lastTouchActivity = performance.now();
+    if (this.phase !== 'playing' || !this.selfAlive || this.isLoadingArena) return;
     let cdx = THREE.MathUtils.clamp(dx, -110, 110);
     let cdy = THREE.MathUtils.clamp(dy, -110, 110);
 
@@ -1202,6 +1518,7 @@ export class SanctumEngine {
     }
 
     if (type === 'room:joined') {
+      this.resetMovementAndInputState();
       this.mode = 'lan';
       this.roomCode = String(msg.code ?? '');
       this.selfLanId = String(msg.selfId ?? '');
@@ -1224,70 +1541,76 @@ export class SanctumEngine {
       this.buffs = { overdrive: 0, aether: 0, zephyr: 0 };
 
       const arenaId = sanitizeArenaId(msg.arenaId);
-      this.rebuildArenaEnvironment(arenaId);
-
       const blocks =
-        (msg.blocks as DestructibleBlueprint[]) ?? createInitialArenaBlocks(this.arenaId);
-      this.rebuildDestructibles(blocks);
+        (msg.blocks as DestructibleBlueprint[]) ?? createInitialArenaBlocks(arenaId);
+      const puList = (msg.powerups as PowerUpState[]) ?? [];
+      const rawActiveEvent = msg.activeEvent;
+      const players = (msg.players as Array<Record<string, unknown>>) ?? [];
+
       this.clearProjectiles();
       this.clearNovas();
       this.clearMeteors();
       this.clearPowerups();
       this.clearRemoteWizards();
 
-      const puList = (msg.powerups as PowerUpState[]) ?? [];
-      for (const pu of puList) {
-        this.spawnPowerupVisual(pu);
-      }
-
-      if (msg.activeEvent && typeof msg.activeEvent === 'object') {
-        const ae = msg.activeEvent as Record<string, unknown>;
-        this.activeEvent = {
-          kind: String(ae.kind ?? 'low_gravity') as ArenaEventKind,
-          remaining: Number(ae.remaining ?? 10),
-          duration: Number(ae.duration ?? 15),
-        };
-      } else {
-        this.activeEvent = null;
-      }
-
-      const sp = SPAWN_POINTS[this.selfSlotIndex % SPAWN_POINTS.length];
-      this.playerPos.set(sp.x, groundHeightAt(sp.x, sp.z, this.arenaId), sp.z);
-      this.playerVel.set(0, 0, 0);
-      this.playerYaw = sp.yaw;
-      this.targetYaw = sp.yaw;
-      this.playerPitch = 0;
-      this.targetPitch = 0;
-      this.playerHp = this.playerMaxHp;
-      this.playerShield = 0;
-      this.playerMana = this.playerMaxMana;
-      this.selfAlive = true;
-
-      const players = (msg.players as Array<Record<string, unknown>>) ?? [];
-      for (const p of players) {
-        const pid = String(p.id ?? '');
-        if (pid === this.selfLanId) {
-          this.selfName = String(p.name ?? this.selfName);
-          this.playerHp = Number(p.hp ?? 100);
-          this.playerShield = Number(p.shield ?? 0);
-          this.selfAlive = p.alive !== false;
-          this.playerRounds = Number(p.roundsWon ?? 0);
-          this.selfKills = Number(p.kills ?? 0);
-        } else if (pid) {
-          this.applyRemotePlayerRecord(p);
-        }
-      }
-
-      this.phase = 'playing';
-      this.fpHands.root.visible = this.selfAlive;
-      this.pushFeed(`Joined LAN Arena ${this.roomCode}`, '#38bdf8');
       this.callbacks.onLanStatus?.({
         connected: true,
         roomCode: this.roomCode,
         playersCount: players.length,
       });
-      this.requestPointerLockSafe();
-      this.emitHud();
+
+      void this.loadArenaAsync(arenaId, {
+        blocksOverride: blocks,
+        showOverlay: true,
+        onComplete: () => {
+          for (const pu of puList) {
+            this.spawnPowerupVisual(pu);
+          }
+
+          if (rawActiveEvent && typeof rawActiveEvent === 'object') {
+            const ae = rawActiveEvent as Record<string, unknown>;
+            this.activeEvent = {
+              kind: String(ae.kind ?? 'low_gravity') as ArenaEventKind,
+              remaining: Number(ae.remaining ?? 10),
+              duration: Number(ae.duration ?? 15),
+            };
+          } else {
+            this.activeEvent = null;
+          }
+
+          const sp = SPAWN_POINTS[this.selfSlotIndex % SPAWN_POINTS.length];
+          this.playerPos.set(sp.x, groundHeightAt(sp.x, sp.z, this.arenaId), sp.z);
+          this.playerVel.set(0, 0, 0);
+          this.playerYaw = sp.yaw;
+          this.targetYaw = sp.yaw;
+          this.playerPitch = 0;
+          this.targetPitch = 0;
+          this.playerHp = this.playerMaxHp;
+          this.playerShield = 0;
+          this.playerMana = this.playerMaxMana;
+          this.selfAlive = true;
+
+          for (const p of players) {
+            const pid = String(p.id ?? '');
+            if (pid === this.selfLanId) {
+              this.selfName = String(p.name ?? this.selfName);
+              this.playerHp = Number(p.hp ?? 100);
+              this.playerShield = Number(p.shield ?? 0);
+              this.selfAlive = p.alive !== false;
+              this.playerRounds = Number(p.roundsWon ?? 0);
+              this.selfKills = Number(p.kills ?? 0);
+            } else if (pid) {
+              this.applyRemotePlayerRecord(p);
+            }
+          }
+
+          this.phase = 'playing';
+          if (this.fpHands) this.fpHands.root.visible = this.selfAlive;
+          this.pushFeed(`Joined LAN Arena ${this.roomCode}`, '#38bdf8');
+          this.requestPointerLockSafe();
+          this.emitHud();
+        },
+      });
       return;
     }
 
@@ -1504,8 +1827,8 @@ export class SanctumEngine {
         this.playerShield = shield;
         this.selfAlive = alive;
         if (!alive) {
-          this.fpHands.root.visible = false;
-          this.isCharging = false;
+          if (this.fpHands) this.fpHands.root.visible = false;
+          this.resetMovementAndInputState();
         }
         this.damageFlash = Math.min(1, this.damageFlash + 0.65);
         this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.45);
@@ -1577,6 +1900,7 @@ export class SanctumEngine {
       this.roundWinner =
         winnerId || winnerTeam !== null ? (won ? 'player' : 'rival') : 'draw';
       this.roundWinnerLabel = winnerLabel;
+      this.resetMovementAndInputState();
       sanctumAudio.playRoundEnd(won);
       if (matchOver) {
         this.matchWinner = won ? 'player' : 'rival';
@@ -1591,9 +1915,10 @@ export class SanctumEngine {
     }
 
     if (type === 'round:start') {
+      this.resetMovementAndInputState();
       this.roundNumber = Number(msg.roundNumber ?? 1);
       const newArena = sanitizeArenaId(msg.arenaId ?? this.arenaId);
-      this.rebuildArenaEnvironment(newArena);
+      const arenaChanged = newArena !== this.arenaId;
       if (msg.lanMode === 'teams' || msg.lanMode === 'ffa') {
         this.lanMode = msg.lanMode;
       }
@@ -1606,8 +1931,10 @@ export class SanctumEngine {
       }
 
       const blocks =
-        (msg.blocks as DestructibleBlueprint[]) ?? createInitialArenaBlocks(this.arenaId);
-      this.rebuildDestructibles(blocks);
+        (msg.blocks as DestructibleBlueprint[]) ?? createInitialArenaBlocks(newArena);
+      const puList = (msg.powerups as PowerUpState[]) ?? [];
+      const players = (msg.players as Array<Record<string, unknown>>) ?? [];
+
       this.clearProjectiles();
       this.clearNovas();
       this.clearMeteors();
@@ -1615,54 +1942,58 @@ export class SanctumEngine {
       this.activeEvent = null;
       this.buffs = { overdrive: 0, aether: 0, zephyr: 0 };
 
-      const puList = (msg.powerups as PowerUpState[]) ?? [];
-      for (const pu of puList) this.spawnPowerupVisual(pu);
+      void this.loadArenaAsync(newArena, {
+        blocksOverride: blocks,
+        showOverlay: arenaChanged,
+        onComplete: () => {
+          for (const pu of puList) this.spawnPowerupVisual(pu);
 
-      const players = (msg.players as Array<Record<string, unknown>>) ?? [];
-      const activeIds = new Set<string>();
-      for (const p of players) {
-        const pid = String(p.id ?? '');
-        activeIds.add(pid);
-        if (pid === this.selfLanId) {
-          this.selfSlotIndex = Number(p.slotIndex ?? this.selfSlotIndex);
-          this.selfTeam = Number(p.team ?? 0) === 1 ? 1 : 0;
-          this.isHost = Boolean(p.isHost);
-          this.playerPos.set(Number(p.x), Number(p.y), Number(p.z));
-          this.playerVel.set(0, 0, 0);
-          this.playerYaw = Number(p.yaw);
-          this.targetYaw = Number(p.yaw);
-          this.playerPitch = 0;
-          this.targetPitch = 0;
-          this.playerHp = Number(p.hp ?? 100);
-          this.playerShield = Number(p.shield ?? 0);
-          this.playerMana = this.playerMaxMana;
-          this.selfAlive = true;
-          this.playerRounds = Number(p.roundsWon ?? 0);
-          this.selfKills = Number(p.kills ?? 0);
-          this.slotCooldowns = [0, 0, 0];
-          this.wardCooldown = 0;
-          this.blinkCooldown = 0;
-        } else if (pid) {
-          this.applyRemotePlayerRecord(p);
-        }
-      }
-      for (const id of Array.from(this.remoteWizards.keys())) {
-        if (!activeIds.has(id)) {
-          const w = this.remoteWizards.get(id)!;
-          this.scene.remove(w.rig.root);
-          disposeObject3D(w.rig.root);
-          this.remoteWizards.delete(id);
-        }
-      }
+          const activeIds = new Set<string>();
+          for (const p of players) {
+            const pid = String(p.id ?? '');
+            activeIds.add(pid);
+            if (pid === this.selfLanId) {
+              this.selfSlotIndex = Number(p.slotIndex ?? this.selfSlotIndex);
+              this.selfTeam = Number(p.team ?? 0) === 1 ? 1 : 0;
+              this.isHost = Boolean(p.isHost);
+              this.playerPos.set(Number(p.x), Number(p.y), Number(p.z));
+              this.playerVel.set(0, 0, 0);
+              this.playerYaw = Number(p.yaw);
+              this.targetYaw = Number(p.yaw);
+              this.playerPitch = 0;
+              this.targetPitch = 0;
+              this.playerHp = Number(p.hp ?? 100);
+              this.playerShield = Number(p.shield ?? 0);
+              this.playerMana = this.playerMaxMana;
+              this.selfAlive = true;
+              this.playerRounds = Number(p.roundsWon ?? 0);
+              this.selfKills = Number(p.kills ?? 0);
+              this.slotCooldowns = [0, 0, 0];
+              this.wardCooldown = 0;
+              this.blinkCooldown = 0;
+            } else if (pid) {
+              this.applyRemotePlayerRecord(p);
+            }
+          }
+          for (const id of Array.from(this.remoteWizards.keys())) {
+            if (!activeIds.has(id)) {
+              const w = this.remoteWizards.get(id)!;
+              this.scene.remove(w.rig.root);
+              disposeObject3D(w.rig.root);
+              this.remoteWizards.delete(id);
+            }
+          }
 
-      this.roundWinner = null;
-      this.matchWinner = null;
-      this.roundWinnerLabel = null;
-      this.matchWinnerLabel = null;
-      this.phase = 'playing';
-      this.fpHands.root.visible = true;
-      this.pushFeed(`Round ${this.roundNumber} — Fight!`, '#f59e0b');
-      this.emitHud();
+          this.roundWinner = null;
+          this.matchWinner = null;
+          this.roundWinnerLabel = null;
+          this.matchWinnerLabel = null;
+          this.phase = 'playing';
+          if (this.fpHands) this.fpHands.root.visible = true;
+          this.pushFeed(`Round ${this.roundNumber} — Fight!`, '#f59e0b');
+          this.emitHud();
+        },
+      });
     }
   }
 
@@ -1688,7 +2019,8 @@ export class SanctumEngine {
 
   // ==================== ROUND & EVENT DIRECTOR (SOLO) ====================
 
-  private resetRoundEntities(playerSlot: number): void {
+  private resetRoundEntities(playerSlot: number, rebuildBlocksAsync = true): void {
+    this.resetMovementAndInputState();
     this.clearProjectiles();
     this.clearNovas();
     this.clearMeteors();
@@ -1699,7 +2031,9 @@ export class SanctumEngine {
     this.soloEventTimer = 20;
     this.soloMeteorSpawnAccum = 0;
 
-    this.rebuildDestructibles(createInitialArenaBlocks(this.arenaId));
+    if (rebuildBlocksAsync) {
+      void this.loadArenaAsync(this.arenaId, { showOverlay: false });
+    }
 
     const pSpawn = SPAWN_POINTS[playerSlot % SPAWN_POINTS.length];
     const rSpawn = SPAWN_POINTS[(playerSlot + 1) % SPAWN_POINTS.length];
@@ -1749,6 +2083,7 @@ export class SanctumEngine {
 
   private finishSoloRound(winner: 'player' | 'rival' | 'draw'): void {
     if (this.phase !== 'playing') return;
+    this.resetMovementAndInputState();
     this.roundWinner = winner;
     if (winner === 'player') {
       this.playerRounds += 1;
@@ -2107,6 +2442,7 @@ export class SanctumEngine {
   // ==================== SPELLCASTING, NOVA & PROJECTILES ====================
 
   private syncHandGems(): void {
+    if (!this.fpHands) return;
     const spell = this.computedSpells[this.activeSlot];
     this.fpHands.leftGemMat.emissive.setHex(spell.primaryHex);
     this.fpHands.rightGemMat.emissive.setHex(spell.secondaryHex);
@@ -2515,6 +2851,7 @@ export class SanctumEngine {
 
     if (this.playerHp <= 0) {
       this.selfAlive = false;
+      this.resetMovementAndInputState();
       this.pushFeed(`Defeated by ${sourceName}`, '#f43f5e');
       this.finishSoloRound('rival');
     }
@@ -2821,6 +3158,10 @@ export class SanctumEngine {
   }
 
   private getMoveDirection(out: THREE.Vector3): void {
+    if (this.phase !== 'playing' || !this.selfAlive || this.isLoadingArena) {
+      out.set(0, 0, 0);
+      return;
+    }
     let moveF = 0;
     let moveR = 0;
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) moveF += 1;
@@ -2846,15 +3187,16 @@ export class SanctumEngine {
     const rawDt = (now - this.lastTime) / 1000;
     this.lastTime = now;
     const dt = Math.min(rawDt, 0.05);
-    this.elapsed += dt;
 
-    if (this.hitstopTimer > 0) {
-      this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
-    } else {
-      this.stepWorld(dt);
+    if (this.isBooted && !this.isLoadingArena) {
+      this.elapsed += dt;
+      if (this.hitstopTimer > 0) {
+        this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
+      } else {
+        this.stepWorld(dt);
+      }
+      this.renderer.render(this.scene, this.camera);
     }
-
-    this.renderer.render(this.scene, this.camera);
 
     if (this.isSoftwareGl) {
       this.afterDraw(this.tick);
@@ -2980,7 +3322,7 @@ export class SanctumEngine {
   private stepPlayer(dt: number): void {
     // Spectator Orbit Camera when eliminated mid-round in 3P/4P LAN
     if (this.mode === 'lan' && !this.selfAlive) {
-      this.fpHands.root.visible = false;
+      if (this.fpHands) this.fpHands.root.visible = false;
       const orbitAng = this.elapsed * 0.28;
       this.camera.position.set(
         Math.cos(orbitAng) * 22,
@@ -3448,7 +3790,7 @@ export class SanctumEngine {
   }
 
   private animateFirstPersonHands(dt: number): void {
-    if (!this.fpHands.root.visible) return;
+    if (!this.fpHands || !this.fpHands.root.visible) return;
     const sway = Math.sin(this.elapsed * 2.6) * 0.014;
     const charge = this.isCharging ? Math.min(1, this.chargeTime / 0.85) : 0;
 
@@ -3637,9 +3979,7 @@ export class SanctumEngine {
   };
 
   private onWindowBlur = (): void => {
-    this.keys.clear();
-    this.isCharging = false;
-    this.mouseDragLook = false;
+    this.resetMovementAndInputState();
   };
 
   private onPointerLockChange = (): void => {
@@ -3648,7 +3988,8 @@ export class SanctumEngine {
   };
 
   private onMouseMove = (e: MouseEvent): void => {
-    if (this.phase !== 'playing' || !this.selfAlive) return;
+    if (this.phase !== 'playing' || !this.selfAlive || this.isLoadingArena) return;
+    if (performance.now() - this.lastTouchActivity < 650) return;
     const ySign = this.invertY ? -1 : 1;
     if (this.pointerLocked) {
       const sens = 0.0022 * this.lookSensitivity;
@@ -3682,7 +4023,8 @@ export class SanctumEngine {
   };
 
   private onMouseDown = (e: MouseEvent): void => {
-    if (this.phase !== 'playing' || !this.selfAlive) return;
+    if (this.phase !== 'playing' || !this.selfAlive || this.isLoadingArena) return;
+    if (performance.now() - this.lastTouchActivity < 650) return;
     if (e.target !== this.renderer.domElement) return;
     sanctumAudio.unlock();
 
@@ -3699,6 +4041,7 @@ export class SanctumEngine {
 
   private onMouseUp = (e: MouseEvent): void => {
     this.mouseDragLook = false;
+    if (performance.now() - this.lastTouchActivity < 650) return;
     if (e.button === 0) this.triggerCastRelease();
   };
 
@@ -3868,8 +4211,12 @@ export class SanctumEngine {
     }
     if (this.arenaGroup) disposeObject3D(this.arenaGroup);
     if (this.fpHands) disposeObject3D(this.fpHands.root);
+    this.sharedBlockMats?.dispose();
+    this.sharedBlockMats = null;
 
-    this.textures.dispose();
+    this.resourceLoader.dispose();
+    this.textures?.dispose();
+    this.textures = null;
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);

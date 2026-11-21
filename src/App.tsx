@@ -23,12 +23,13 @@ import {
 import { startNativeLanHost, stopNativeLanHost } from './game/lanDiscovery';
 import { isNativeAndroidApp } from './game/serverConfig';
 import { DEFAULT_GRIMOIRE } from './game/spells';
-import { ArenaId, HudSnapshot, LanMatchMode, SpellRecipe } from './game/types';
+import { ArenaId, HudSnapshot, LanMatchMode, LoadingProgress, SpellRecipe } from './game/types';
 import { AndroidTouchOverlay } from './components/AndroidTouchOverlay';
 import { GameHud } from './components/GameHud';
 import { GrimoireForge } from './components/GrimoireForge';
 import { LanHostOptions, LanLobbyModal } from './components/LanLobbyModal';
 import { LayoutEditorOverlay } from './components/LayoutEditorOverlay';
+import { LoadingOverlay } from './components/LoadingOverlay';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { TitleScreen } from './components/TitleScreen';
 
@@ -104,6 +105,13 @@ export default function App() {
     () => loadControlsSettings().preferredArenaId
   );
   const [eventsEnabled, setEventsEnabled] = useState(true);
+  const [loading, setLoading] = useState<LoadingProgress>(() => ({
+    active: true,
+    isInitial: true,
+    arenaId: loadControlsSettings().preferredArenaId,
+    progress: 4,
+    stage: 'init',
+  }));
 
   const [layoutEditorOpen, setLayoutEditorOpen] = useState(false);
   const [draftSettings, setDraftSettings] = useState<ControlsSettings>(() =>
@@ -142,23 +150,30 @@ export default function App() {
     const mountEl = canvasMountRef.current;
     if (!mountEl) return;
 
-    const engine = new SanctumEngine(mountEl, {
-      onHudUpdate: (snapshot) => {
-        setHud(snapshot);
-      },
-      onGrimoireChange: (recipes) => {
-        setGrimoire([{ ...recipes[0] }, { ...recipes[1] }, { ...recipes[2] }]);
-      },
-      onLanStatus: (status) => {
-        if (status.error) {
-          setLanError(status.error);
-        } else if (status.connected) {
-          setLanError(null);
-          setLanOpen(false);
-        }
-      },
-    });
     const initialCfg = controlsSettingsRef.current;
+    const engine = new SanctumEngine(
+      mountEl,
+      {
+        onHudUpdate: (snapshot) => {
+          setHud(snapshot);
+        },
+        onLoadingProgress: (progress) => {
+          setLoading(progress);
+        },
+        onGrimoireChange: (recipes) => {
+          setGrimoire([{ ...recipes[0] }, { ...recipes[1] }, { ...recipes[2] }]);
+        },
+        onLanStatus: (status) => {
+          if (status.error) {
+            setLanError(status.error);
+          } else if (status.connected) {
+            setLanError(null);
+            setLanOpen(false);
+          }
+        },
+      },
+      initialCfg.preferredArenaId
+    );
     engine.setCameraSettings({
       sensitivity: initialCfg.lookSensitivity,
       deadzone: initialCfg.lookDeadzone,
@@ -171,7 +186,6 @@ export default function App() {
       gyroSensitivity: initialCfg.gyroSensitivity,
       graphicsQuality: initialCfg.graphicsQuality,
     });
-    engine.setArena(initialCfg.preferredArenaId);
     engineRef.current = engine;
 
     return () => {
@@ -488,6 +502,9 @@ export default function App() {
 
       {/* Non-intrusive Offline Connectivity Indicator */}
       <OfflineIndicator lang={lang} />
+
+      {/* Off-Thread Resource & Map Loading Progress Overlay */}
+      <LoadingOverlay loading={loading} lang={lang} />
     </div>
   );
 }
