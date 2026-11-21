@@ -1,17 +1,18 @@
 import React, { useState } from 'react';
 import { X, RotateCcw, Hammer, ShieldAlert, Zap, Gauge } from 'lucide-react';
 import {
-  AUGMENT_META,
-  computeSpell,
-  DEFAULT_GRIMOIRE,
-  RUNE_META,
-  RUNE_ORDER,
-  SHAPE_META,
-} from '../game/spells';
+  AUGMENT_I18N,
+  Language,
+  RUNE_LABELS_I18N,
+  SHAPE_I18N,
+  STRINGS,
+} from '../game/i18n';
+import { computeSpell, DEFAULT_GRIMOIRE, RUNE_ORDER } from '../game/spells';
 import { RuneType, SpellAugment, SpellRecipe, SpellShape } from '../game/types';
 import { RuneIcon } from './RuneIcon';
 
 interface GrimoireForgeProps {
+  lang: Language;
   grimoire: [SpellRecipe, SpellRecipe, SpellRecipe];
   onSave: (recipes: [SpellRecipe, SpellRecipe, SpellRecipe]) => void;
   onClose: () => void;
@@ -21,10 +22,16 @@ const SHAPES: SpellShape[] = ['orb', 'lance', 'mortar'];
 const AUGMENTS: SpellAugment[] = ['overcharge', 'swiftcast', 'siege'];
 
 export const GrimoireForge: React.FC<GrimoireForgeProps> = ({
+  lang,
   grimoire,
   onSave,
   onClose,
 }) => {
+  const t = STRINGS[lang];
+  const runeLabels = RUNE_LABELS_I18N[lang];
+  const shapeMeta = SHAPE_I18N[lang];
+  const augmentMeta = AUGMENT_I18N[lang];
+
   const [draft, setDraft] = useState<[SpellRecipe, SpellRecipe, SpellRecipe]>([
     { ...grimoire[0] },
     { ...grimoire[1] },
@@ -66,14 +73,14 @@ export const GrimoireForge: React.FC<GrimoireForgeProps> = ({
           <div className="flex items-center gap-2.5">
             <Hammer size={18} className="text-[#e4b464]" />
             <h2 className="font-display text-lg font-bold tracking-[0.14em] text-[#f7e7c8] uppercase">
-              Grimoire Spell Forge
+              {t.forgeTitle}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
             className="rounded border border-[#d4a459]/30 p-1.5 text-[#cbbca8] hover:border-[#f0c77c] hover:text-white"
-            aria-label="Close Grimoire Forge"
+            aria-label={t.cancel}
           >
             <X size={18} />
           </button>
@@ -83,8 +90,8 @@ export const GrimoireForge: React.FC<GrimoireForgeProps> = ({
         <div className="grid flex-1 gap-5 overflow-y-auto p-5 md:grid-cols-[220px_1fr]">
           {/* Left: 3 Quick-Cast Slots */}
           <div className="flex flex-col gap-2.5">
-            <div className="text-[11px] font-semibold tracking-[0.16em] text-[#b4a490] uppercase">
-              Loadout Slots (Keys 1–3)
+            <div className="text-[11px] font-semibold tracking-[0.14em] text-[#b4a490] uppercase">
+              {t.loadoutSlots}
             </div>
             {draft.map((rec, idx) => {
               const sp = computeSpell(rec);
@@ -94,7 +101,7 @@ export const GrimoireForge: React.FC<GrimoireForgeProps> = ({
                   key={rec.id}
                   type="button"
                   onClick={() => setSelectedSlot(idx as 0 | 1 | 2)}
-                  className={`flex flex-col gap-1.5 rounded border p-3 text-left transition-colors ${
+                  className={`flex flex-col gap-1.5 rounded border p-3 text-start transition-colors ${
                     active
                       ? 'border-[#e4b464] bg-[#211936]'
                       : 'border-[#d4a459]/20 bg-[#1a1429]/80 hover:border-[#d4a459]/45'
@@ -102,7 +109,7 @@ export const GrimoireForge: React.FC<GrimoireForgeProps> = ({
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-mono-num text-[11px] font-bold text-[#e4b464]">
-                      SLOT {idx + 1}
+                      {t.slotLabel} {idx + 1}
                     </span>
                     <div className="flex items-center gap-1">
                       <RuneIcon rune={rec.runeA} size={16} />
@@ -113,7 +120,7 @@ export const GrimoireForge: React.FC<GrimoireForgeProps> = ({
                     {sp.name}
                   </div>
                   <div className="text-[11px] text-[#afa08e]">
-                    {SHAPE_META[rec.shape].label} · {AUGMENT_META[rec.augment].label}
+                    {shapeMeta[rec.shape].label} · {augmentMeta[rec.augment].label}
                   </div>
                 </button>
               );
@@ -125,7 +132,7 @@ export const GrimoireForge: React.FC<GrimoireForgeProps> = ({
               className="mt-auto flex items-center justify-center gap-1.5 rounded border border-[#d4a459]/25 py-2 text-xs text-[#cbbba6] hover:border-[#d4a459]/55 hover:text-white"
             >
               <RotateCcw size={13} />
-              Restore Defaults
+              {t.restoreDefaults}
             </button>
           </div>
 
@@ -150,11 +157,15 @@ export const GrimoireForge: React.FC<GrimoireForgeProps> = ({
                     <div className="font-display text-lg font-bold text-white">
                       {computed.name}
                     </div>
-                    <div className="text-xs text-[#d6c9b8]">{computed.tagline}</div>
+                    <div className="text-xs text-[#d6c9b8]">
+                      {lang === 'ar'
+                        ? `${runeLabels[current.runeA]} + ${runeLabels[current.runeB]} · ${shapeMeta[current.shape].label}`
+                        : computed.tagline}
+                    </div>
                   </div>
                 </div>
                 <div className="font-mono-num rounded border border-[#38bdf8]/40 bg-[#0d1d2e] px-2.5 py-1 text-xs font-bold text-[#7dd3fc]">
-                  {computed.manaCost} MANA
+                  {computed.manaCost} {t.manaUnit}
                 </div>
               </div>
 
@@ -162,7 +173,7 @@ export const GrimoireForge: React.FC<GrimoireForgeProps> = ({
               <div className="mt-3.5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                 <div className="rounded bg-black/35 px-2.5 py-2">
                   <div className="flex items-center gap-1 text-[10px] tracking-wider text-[#b4a490] uppercase">
-                    <Zap size={11} className="text-[#f59e0b]" /> Wizard Dmg
+                    <Zap size={11} className="text-[#f59e0b]" /> {t.wizardDmg}
                   </div>
                   <div className="font-mono-num mt-0.5 text-base font-bold text-white">
                     {computed.damage}
@@ -170,7 +181,7 @@ export const GrimoireForge: React.FC<GrimoireForgeProps> = ({
                 </div>
                 <div className="rounded bg-black/35 px-2.5 py-2">
                   <div className="flex items-center gap-1 text-[10px] tracking-wider text-[#b4a490] uppercase">
-                    <ShieldAlert size={11} className="text-[#ff642e]" /> Stone Siege
+                    <ShieldAlert size={11} className="text-[#ff642e]" /> {t.stoneSiege}
                   </div>
                   <div className="font-mono-num mt-0.5 text-base font-bold text-[#ff9366]">
                     {computed.structureDamage}
@@ -178,7 +189,7 @@ export const GrimoireForge: React.FC<GrimoireForgeProps> = ({
                 </div>
                 <div className="rounded bg-black/35 px-2.5 py-2">
                   <div className="flex items-center gap-1 text-[10px] tracking-wider text-[#b4a490] uppercase">
-                    <Gauge size={11} className="text-[#38bdf8]" /> Velocity
+                    <Gauge size={11} className="text-[#38bdf8]" /> {t.velocity}
                   </div>
                   <div className="font-mono-num mt-0.5 text-base font-bold text-[#7dd3fc]">
                     {Math.round(computed.speed)} m/s
@@ -186,7 +197,7 @@ export const GrimoireForge: React.FC<GrimoireForgeProps> = ({
                 </div>
                 <div className="rounded bg-black/35 px-2.5 py-2">
                   <div className="text-[10px] tracking-wider text-[#b4a490] uppercase">
-                    Cooldown
+                    {t.cooldown}
                   </div>
                   <div className="font-mono-num mt-0.5 text-base font-bold text-[#e2d6c5]">
                     {computed.cooldown.toFixed(2)}s
@@ -198,8 +209,8 @@ export const GrimoireForge: React.FC<GrimoireForgeProps> = ({
             {/* Primary & Secondary Rune Selectors */}
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <div className="mb-1.5 text-[11px] font-semibold tracking-[0.14em] text-[#c7b7a3] uppercase">
-                  Left Hand Rune (Key Q)
+                <div className="mb-1.5 text-[11px] font-semibold tracking-[0.12em] text-[#c7b7a3] uppercase">
+                  {t.leftHandRune}
                 </div>
                 <div className="grid grid-cols-2 gap-1.5">
                   {RUNE_ORDER.map((r: RuneType) => {
@@ -216,7 +227,7 @@ export const GrimoireForge: React.FC<GrimoireForgeProps> = ({
                         }`}
                       >
                         <RuneIcon rune={r} size={16} />
-                        {RUNE_META[r].label}
+                        {runeLabels[r]}
                       </button>
                     );
                   })}
@@ -224,8 +235,8 @@ export const GrimoireForge: React.FC<GrimoireForgeProps> = ({
               </div>
 
               <div>
-                <div className="mb-1.5 text-[11px] font-semibold tracking-[0.14em] text-[#c7b7a3] uppercase">
-                  Right Hand Rune (Key E)
+                <div className="mb-1.5 text-[11px] font-semibold tracking-[0.12em] text-[#c7b7a3] uppercase">
+                  {t.rightHandRune}
                 </div>
                 <div className="grid grid-cols-2 gap-1.5">
                   {RUNE_ORDER.map((r: RuneType) => {
@@ -242,7 +253,7 @@ export const GrimoireForge: React.FC<GrimoireForgeProps> = ({
                         }`}
                       >
                         <RuneIcon rune={r} size={16} />
-                        {RUNE_META[r].label}
+                        {runeLabels[r]}
                       </button>
                     );
                   })}
@@ -252,8 +263,8 @@ export const GrimoireForge: React.FC<GrimoireForgeProps> = ({
 
             {/* Delivery Shape */}
             <div>
-              <div className="mb-1.5 text-[11px] font-semibold tracking-[0.14em] text-[#c7b7a3] uppercase">
-                Delivery Form
+              <div className="mb-1.5 text-[11px] font-semibold tracking-[0.12em] text-[#c7b7a3] uppercase">
+                {t.deliveryForm}
               </div>
               <div className="grid grid-cols-3 gap-2">
                 {SHAPES.map((s) => {
@@ -263,15 +274,15 @@ export const GrimoireForge: React.FC<GrimoireForgeProps> = ({
                       key={s}
                       type="button"
                       onClick={() => updateSlot({ shape: s })}
-                      className={`rounded border p-2.5 text-left transition-colors ${
+                      className={`rounded border p-2.5 text-start transition-colors ${
                         sel
                           ? 'border-[#e4b464] bg-[#292040]'
                           : 'border-white/10 bg-[#1a1428] hover:border-white/25'
                       }`}
                     >
-                      <div className="text-xs font-bold text-white">{SHAPE_META[s].label}</div>
+                      <div className="text-xs font-bold text-white">{shapeMeta[s].label}</div>
                       <div className="mt-0.5 text-[10px] leading-snug text-[#b4a490]">
-                        {SHAPE_META[s].desc}
+                        {shapeMeta[s].desc}
                       </div>
                     </button>
                   );
@@ -281,8 +292,8 @@ export const GrimoireForge: React.FC<GrimoireForgeProps> = ({
 
             {/* Arcane Augment */}
             <div>
-              <div className="mb-1.5 text-[11px] font-semibold tracking-[0.14em] text-[#c7b7a3] uppercase">
-                Arcane Augment
+              <div className="mb-1.5 text-[11px] font-semibold tracking-[0.12em] text-[#c7b7a3] uppercase">
+                {t.arcaneAugment}
               </div>
               <div className="grid grid-cols-3 gap-2">
                 {AUGMENTS.map((a) => {
@@ -292,15 +303,15 @@ export const GrimoireForge: React.FC<GrimoireForgeProps> = ({
                       key={a}
                       type="button"
                       onClick={() => updateSlot({ augment: a })}
-                      className={`rounded border p-2.5 text-left transition-colors ${
+                      className={`rounded border p-2.5 text-start transition-colors ${
                         sel
                           ? 'border-[#e4b464] bg-[#292040]'
                           : 'border-white/10 bg-[#1a1428] hover:border-white/25'
                       }`}
                     >
-                      <div className="text-xs font-bold text-white">{AUGMENT_META[a].label}</div>
+                      <div className="text-xs font-bold text-white">{augmentMeta[a].label}</div>
                       <div className="mt-0.5 text-[10px] leading-snug text-[#b4a490]">
-                        {AUGMENT_META[a].desc}
+                        {augmentMeta[a].desc}
                       </div>
                     </button>
                   );
@@ -317,14 +328,14 @@ export const GrimoireForge: React.FC<GrimoireForgeProps> = ({
             onClick={onClose}
             className="rounded border border-white/15 px-4 py-2 text-xs font-semibold tracking-wider text-[#cfc1ae] uppercase hover:text-white"
           >
-            Cancel
+            {t.cancel}
           </button>
           <button
             type="button"
             onClick={handleConfirm}
-            className="rounded border border-[#f5c778] bg-[#b8471c] px-5 py-2 font-display text-xs font-bold tracking-[0.16em] text-white uppercase hover:bg-[#cf5323]"
+            className="rounded border border-[#f5c778] bg-[#b8471c] px-5 py-2 font-display text-xs font-bold tracking-[0.14em] text-white uppercase hover:bg-[#cf5323]"
           >
-            Inscribe Grimoire
+            {t.inscribeGrimoire}
           </button>
         </div>
       </div>

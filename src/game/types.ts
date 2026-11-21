@@ -116,10 +116,23 @@ export interface LanRoomSummary {
   roundNumber: number;
 }
 
+export interface UdpDiscoveredHost {
+  id: string;
+  ip: string;
+  port: number;
+  hostName: string;
+  roomCode: string;
+  players: number;
+  maxPlayers: number;
+  roundNumber: number;
+  lastSeenMs?: number;
+}
+
 export interface LanInfoResponse {
   port: number;
   addresses: string[];
   rooms: LanRoomSummary[];
+  udpHosts?: UdpDiscoveredHost[];
 }
 
 export interface RemoteWizardState {

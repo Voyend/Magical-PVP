@@ -17,8 +17,8 @@ export function isNativeAndroidApp(): boolean {
 export function normalizeServerUrl(input: string): string {
   const trimmed = input.trim().replace(/\/+$/, '');
   if (!trimmed) return '';
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  // Local LAN IP or hostname without scheme defaults to http:// on port 3000 if unspecified
+  if (/^(https?|wss?):\/\//i.test(trimmed)) return trimmed;
+  // Local LAN IP or hostname without scheme defaults to http://
   return `http://${trimmed}`;
 }
 
@@ -50,6 +50,9 @@ export function buildWsUrl(serverBaseUrl?: string): string {
   const base = normalizeServerUrl(serverBaseUrl || getArenaServerUrl());
   try {
     const u = new URL(base);
+    if (u.protocol === 'ws:' || u.protocol === 'wss:') {
+      return `${u.protocol}//${u.host}${u.pathname && u.pathname !== '/' ? u.pathname : '/ws'}`;
+    }
     const wsProto = u.protocol === 'https:' ? 'wss:' : 'ws:';
     return `${wsProto}//${u.host}/ws`;
   } catch {

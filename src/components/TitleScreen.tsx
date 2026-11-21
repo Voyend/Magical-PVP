@@ -1,8 +1,11 @@
 import React, { useEffect } from 'react';
-import { Flame, Wifi, Sparkles, Volume2, VolumeX, Sliders } from 'lucide-react';
+import { Flame, Wifi, Sparkles, Volume2, VolumeX, Sliders, Languages } from 'lucide-react';
+import { Language, STRINGS } from '../game/i18n';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface TitleScreenProps {
+  lang: Language;
+  onToggleLanguage: () => void;
   onStartSolo: () => void;
   onOpenLan: () => void;
   onOpenForge: () => void;
@@ -14,6 +17,8 @@ interface TitleScreenProps {
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
+  lang,
+  onToggleLanguage,
   onStartSolo,
   onOpenLan,
   onOpenForge,
@@ -23,6 +28,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onToggleMute,
   modalOpen,
 }) => {
+  const t = STRINGS[lang];
+  const isAr = lang === 'ar';
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (modalOpen) return;
@@ -36,7 +44,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   }, [onStartSolo, modalOpen]);
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-6 sm:p-10">
+    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-5 sm:p-10">
       {/* Subtle dark vignette edges that preserve clear view of the live 3D arena center */}
       <div
         className="pointer-events-none fixed inset-0 -z-10"
@@ -46,23 +54,32 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         }}
       />
 
-      {/* Top Bar: Install App button, Controls Layout & Audio control */}
+      {/* Top Bar: Install App button, Language Toggle, Controls Layout & Audio control */}
       <div className="flex items-start justify-between gap-2">
-        <PWAInstallButton compact />
+        <PWAInstallButton compact lang={lang} />
         <div className="pointer-events-auto flex items-center gap-2">
           <button
             type="button"
+            onClick={onToggleLanguage}
+            aria-label="Switch language"
+            className="flex h-10 items-center gap-1.5 rounded border border-[#d4a459]/35 bg-[#120e1c]/85 px-3 text-xs font-bold text-[#f3e3c6] transition-colors hover:border-[#f0c77c] hover:text-white"
+          >
+            <Languages size={15} className="text-[#38bdf8]" />
+            <span>{t.languageToggle}</span>
+          </button>
+          <button
+            type="button"
             onClick={onOpenControls}
-            aria-label="Customize controls and camera"
+            aria-label={t.controls}
             className="flex h-10 items-center gap-1.5 rounded border border-[#d4a459]/35 bg-[#120e1c]/85 px-3 text-xs font-semibold tracking-wider text-[#e8d5b7] uppercase transition-colors hover:border-[#f0c77c] hover:text-white"
           >
             <Sliders size={15} className="text-[#e4b464]" />
-            <span>Controls</span>
+            <span>{t.controls}</span>
           </button>
           <button
             type="button"
             onClick={onToggleMute}
-            aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+            aria-label={muted ? t.unmuteAudio : t.muteAudio}
             className="flex h-10 w-10 items-center justify-center rounded border border-[#d4a459]/35 bg-[#120e1c]/85 text-[#e8d5b7] transition-colors hover:border-[#f0c77c] hover:text-white"
           >
             {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
@@ -70,7 +87,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </div>
       </div>
 
-      {/* Center-Left / Center Lockup over calm negative space */}
+      {/* Center Lockup over calm negative space */}
       <div className="mx-auto flex max-w-2xl flex-col items-center text-center">
         {/* Bespoke inline SVG Title Lockup */}
         <svg
@@ -107,69 +124,67 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             y="92"
             textAnchor="middle"
             fill="url(#goldLeaf)"
-            fontFamily="Cinzel, Georgia, serif"
+            fontFamily={isAr ? 'Cairo, Tahoma, Arial, sans-serif' : 'Cinzel, Georgia, serif'}
             fontWeight="800"
-            fontSize="56"
-            letterSpacing="8"
+            fontSize={isAr ? '58' : '56'}
+            letterSpacing={isAr ? '0' : '8'}
           >
-            SHATTERED
+            {t.appTitleUpper}
           </text>
           <text
             x="320"
             y="142"
             textAnchor="middle"
             fill="#f7efe3"
-            fontFamily="Cinzel, Georgia, serif"
+            fontFamily={isAr ? 'Cairo, Tahoma, Arial, sans-serif' : 'Cinzel, Georgia, serif'}
             fontWeight="700"
-            fontSize="36"
-            letterSpacing="14"
+            fontSize={isAr ? '38' : '36'}
+            letterSpacing={isAr ? '0' : '14'}
           >
-            SANCTUM
+            {t.appTitleLower}
           </text>
           <line x1="120" y1="158" x2="520" y2="158" stroke="url(#arcaneLine)" strokeWidth="1.6" />
         </svg>
 
-        <p className="mt-3 text-xs font-medium tracking-[0.26em] text-[#d6c2a6] uppercase sm:text-sm">
-          First-Person Spellweaving PvP · Destructible Stone · LAN &amp; Android Ready
+        <p className="mt-3 text-xs font-medium tracking-[0.2em] text-[#d6c2a6] uppercase sm:text-sm">
+          {t.subtitle}
         </p>
 
         {/* Primary & Secondary Action Cluster */}
-        <div className="pointer-events-auto mt-8 flex flex-wrap items-center justify-center gap-3.5">
+        <div className="pointer-events-auto mt-7 flex flex-wrap items-center justify-center gap-3.5">
           <button
             type="button"
             onClick={onStartSolo}
-            className="group flex items-center gap-2.5 rounded border border-[#f5c778] bg-[#b8471c] px-7 py-3.5 font-display text-sm font-bold tracking-[0.16em] text-[#fff8ee] uppercase shadow-[0_6px_28px_rgba(184,71,28,0.45)] transition-transform hover:scale-[1.02] hover:bg-[#cf5323] active:scale-[0.98]"
+            className="group flex items-center gap-2.5 rounded border border-[#f5c778] bg-[#b8471c] px-7 py-3.5 font-display text-sm font-bold tracking-[0.14em] text-[#fff8ee] uppercase shadow-[0_6px_28px_rgba(184,71,28,0.45)] transition-transform hover:scale-[1.02] hover:bg-[#cf5323] active:scale-[0.98]"
           >
             <Flame size={17} />
-            Enter Duel
+            {t.enterDuel}
           </button>
 
           <button
             type="button"
             onClick={onOpenLan}
-            className="flex items-center gap-2 rounded border border-[#d4a459]/55 bg-[#161124]/92 px-5 py-3.5 font-display text-xs font-bold tracking-[0.15em] text-[#f3e3c6] uppercase transition-colors hover:border-[#f0c77c] hover:bg-[#221a35]"
+            className="flex items-center gap-2 rounded border border-[#d4a459]/55 bg-[#161124]/92 px-5 py-3.5 font-display text-xs font-bold tracking-[0.12em] text-[#f3e3c6] uppercase transition-colors hover:border-[#f0c77c] hover:bg-[#221a35]"
           >
             <Wifi size={16} className="text-[#38bdf8]" />
-            LAN PvP Arena
+            {t.lanArena}
           </button>
 
           <button
             type="button"
             onClick={onOpenForge}
-            className="flex items-center gap-2 rounded border border-[#d4a459]/55 bg-[#161124]/92 px-5 py-3.5 font-display text-xs font-bold tracking-[0.15em] text-[#f3e3c6] uppercase transition-colors hover:border-[#f0c77c] hover:bg-[#221a35]"
+            className="flex items-center gap-2 rounded border border-[#d4a459]/55 bg-[#161124]/92 px-5 py-3.5 font-display text-xs font-bold tracking-[0.12em] text-[#f3e3c6] uppercase transition-colors hover:border-[#f0c77c] hover:bg-[#221a35]"
           >
             <Sparkles size={16} className="text-[#eab308]" />
-            Grimoire Forge
+            {t.grimoireForge}
           </button>
         </div>
       </div>
 
       {/* Bottom single flat control-hint line */}
       <div className="flex justify-center">
-        <div className="rounded border border-[#d4a459]/25 bg-[#100c18]/82 px-4 py-2 text-center text-[11px] tracking-[0.14em] text-[#c8b9a6] uppercase sm:text-xs">
-          {touchEnabled
-            ? 'Drag anywhere to aim · Hold Cast to charge & aim · Tap Controls above to customize layout'
-            : 'WASD Move · LMB Cast (Hold Charge) · RMB / F Parry · Shift Blink · 1–3 Spells · Q/E Weave · Esc Pause'}
+        <div className="rounded border border-[#d4a459]/25 bg-[#100c18]/82 px-4 py-2 text-center text-[11px] tracking-[0.12em] text-[#c8b9a6] uppercase sm:text-xs">
+          {touchEnabled ? t.touchHint : t.desktopHint}
         </div>
       </div>
     </div>

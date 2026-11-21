@@ -13,9 +13,11 @@ import {
   Wifi,
   Copy,
   Check,
+  Languages,
 } from 'lucide-react';
 import { ControlsSettings } from '../game/controlsLayout';
-import { computeSpell, RUNE_META } from '../game/spells';
+import { Language, RUNE_LABELS_I18N, STRINGS } from '../game/i18n';
+import { computeSpell } from '../game/spells';
 import { HudSnapshot, SpellRecipe } from '../game/types';
 import { RuneIcon } from './RuneIcon';
 import { AndroidTouchOverlay } from './AndroidTouchOverlay';
@@ -24,9 +26,12 @@ interface GameHudProps {
   hud: HudSnapshot;
   grimoire: [SpellRecipe, SpellRecipe, SpellRecipe];
   controlsSettings: ControlsSettings;
+  lang: Language;
+  localHostAddress?: string | null;
   layoutEditorOpen: boolean;
   muted: boolean;
   touchEnabled: boolean;
+  onToggleLanguage: () => void;
   onToggleMute: () => void;
   onToggleTouch: () => void;
   onOpenLayoutEditor: () => void;
@@ -50,9 +55,12 @@ export const GameHud: React.FC<GameHudProps> = ({
   hud,
   grimoire,
   controlsSettings,
+  lang,
+  localHostAddress = null,
   layoutEditorOpen,
   muted,
   touchEnabled,
+  onToggleLanguage,
   onToggleMute,
   onToggleTouch,
   onOpenLayoutEditor,
@@ -71,6 +79,8 @@ export const GameHud: React.FC<GameHudProps> = ({
   onBlink,
   onJump,
 }) => {
+  const t = STRINGS[lang];
+  const runeLabels = RUNE_LABELS_I18N[lang];
   const activeSpell = computeSpell(grimoire[hud.activeSlot]);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const hpPct = Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100));
@@ -79,9 +89,11 @@ export const GameHud: React.FC<GameHudProps> = ({
 
   const handleCopyInvite = () => {
     if (!hud.roomCode) return;
-    const url = `${window.location.origin}/?room=${hud.roomCode}`;
+    const text = localHostAddress
+      ? `${localHostAddress} (${hud.roomCode})`
+      : `${window.location.origin}/?room=${hud.roomCode}`;
     try {
-      void navigator.clipboard.writeText(url);
+      void navigator.clipboard.writeText(text);
       setCopiedInvite(true);
       window.setTimeout(() => setCopiedInvite(false), 1800);
     } catch {
@@ -124,6 +136,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           hud={hud}
           grimoire={grimoire}
           settings={controlsSettings}
+          lang={lang}
           onMove={onTouchMove}
           onLook={onTouchLook}
           onCastStart={onCastStart}
@@ -138,7 +151,7 @@ export const GameHud: React.FC<GameHudProps> = ({
 
       {/* TOP BAR: Perimeter Scoreboard & Minimal Controls (hidden while customizing layout) */}
       {!layoutEditorOpen && (
-        <div className="relative z-30 flex items-start justify-between p-2.5 sm:p-4">
+        <div dir="ltr" className="relative z-30 flex items-start justify-between p-2.5 sm:p-4">
           {/* Top-Left: Compact Vitals on Touch Mode, or LAN/Ruins Readout on Desktop */}
           <div
             className="flex flex-col gap-1"
@@ -150,8 +163,8 @@ export const GameHud: React.FC<GameHudProps> = ({
             {touchEnabled ? (
               <div className="flex w-36 flex-col gap-1 rounded border border-[#d4a459]/35 bg-[#120e1c]/82 px-2 py-1.5 shadow-md">
                 <div className="flex items-center gap-1.5">
-                  <span className="w-5 text-[9px] font-bold tracking-wider text-[#f3c6cc] uppercase">
-                    HP
+                  <span className="w-7 text-[9px] font-bold tracking-wider text-[#f3c6cc] uppercase">
+                    {t.hpShort}
                   </span>
                   <div className="h-2 flex-1 overflow-hidden rounded-sm bg-[#291724]">
                     <div
@@ -164,8 +177,8 @@ export const GameHud: React.FC<GameHudProps> = ({
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <span className="w-5 text-[9px] font-bold tracking-wider text-[#bae6fd] uppercase">
-                    MP
+                  <span className="w-7 text-[9px] font-bold tracking-wider text-[#bae6fd] uppercase">
+                    {t.mpShort}
                   </span>
                   <div className="h-1.5 flex-1 overflow-hidden rounded-sm bg-[#102336]">
                     <div
@@ -195,7 +208,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                   <div className="flex items-center gap-2 rounded border border-[#38bdf8]/45 bg-[#0f1a2a]/90 px-3 py-1 text-xs text-[#bae6fd]">
                     <Wifi size={13} className="text-[#38bdf8]" />
                     <span className="font-mono-num font-bold tracking-widest">
-                      ROOM {hud.roomCode}
+                      {t.roomLabel} {hud.roomCode}
                     </span>
                     {hud.pingMs > 0 && (
                       <span className="font-mono-num text-[10px] text-[#7dd3fc]/80">
@@ -205,7 +218,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                   </div>
                 )}
                 <div className="rounded border border-[#d4a459]/30 bg-[#120e1c]/82 px-2.5 py-1 text-[11px] text-[#cfc1ae]">
-                  <span className="text-[#a89886]">RUINS SHATTERED </span>
+                  <span className="text-[#a89886]">{t.ruinsShattered} </span>
                   <span className="font-mono-num font-bold text-[#f0c77c]">
                     {hud.blocksDestroyed}/{hud.totalBlocks}
                   </span>
@@ -226,7 +239,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           >
             <div className="flex items-center gap-1.5">
               <span className="font-display text-[11px] font-bold tracking-wider text-[#f7e7c8] uppercase">
-                YOU
+                {t.you}
               </span>
               <span
                 className={`font-mono-num font-bold text-[#f5c778] ${
@@ -242,8 +255,9 @@ export const GameHud: React.FC<GameHudProps> = ({
                 touchEnabled ? 'px-2' : 'px-3'
               }`}
             >
-              <span className="text-[8px] font-semibold tracking-[0.16em] text-[#b4a490] uppercase">
-                R{hud.roundNumber}
+              <span className="text-[8px] font-semibold tracking-[0.14em] text-[#b4a490] uppercase">
+                {t.roundShort}
+                {hud.roundNumber}
               </span>
               <span className="font-mono-num text-[11px] font-bold text-white">
                 {hud.mode === 'solo'
@@ -282,9 +296,9 @@ export const GameHud: React.FC<GameHudProps> = ({
               <button
                 type="button"
                 onClick={onToggleTouch}
-                title="Show Touch Controls"
+                title={t.touchOn}
                 className="flex h-9 w-9 items-center justify-center rounded border border-[#d4a459]/30 bg-[#120e1c]/82 text-[#cbbca8] transition-colors hover:text-white"
-                aria-label="Enable touch controls"
+                aria-label={t.touchOn}
               >
                 <Smartphone size={16} />
               </button>
@@ -292,11 +306,11 @@ export const GameHud: React.FC<GameHudProps> = ({
             <button
               type="button"
               onClick={onOpenLayoutEditor}
-              title="Customize Controls & Camera"
+              title={t.customizeControls}
               className={`flex items-center justify-center rounded border border-[#d4a459]/35 bg-[#120e1c]/82 text-[#e4c99b] transition-colors hover:border-[#f0c77c] hover:text-white ${
                 touchEnabled ? 'h-8 w-8' : 'h-9 w-9'
               }`}
-              aria-label="Customize controls and camera"
+              aria-label={t.customizeControls}
             >
               <Sliders size={touchEnabled ? 15 : 16} />
             </button>
@@ -306,7 +320,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               className={`flex items-center justify-center rounded border border-[#d4a459]/30 bg-[#120e1c]/82 text-[#cbbca8] hover:text-white ${
                 touchEnabled ? 'h-8 w-8' : 'h-9 w-9'
               }`}
-              aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+              aria-label={muted ? t.unmuteAudio : t.muteAudio}
             >
               {muted ? (
                 <VolumeX size={touchEnabled ? 15 : 16} />
@@ -320,7 +334,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               className={`flex items-center justify-center rounded border border-[#d4a459]/30 bg-[#120e1c]/82 text-[#cbbca8] hover:text-white ${
                 touchEnabled ? 'h-8 w-8' : 'h-9 w-9'
               }`}
-              aria-label="Pause duel"
+              aria-label={t.sanctumPaused}
             >
               <Pause size={touchEnabled ? 15 : 16} />
             </button>
@@ -328,20 +342,27 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
-      {/* Waiting for LAN Opponent Banner */}
+      {/* Waiting for Local Wi-Fi LAN Opponent Banner */}
       {!layoutEditorOpen && hud.mode === 'lan' && !hud.rivalConnected && hud.phase === 'playing' && (
         <div className="pointer-events-auto relative z-30 mx-auto mt-1 flex w-fit flex-wrap items-center justify-center gap-2 rounded border border-[#38bdf8]/45 bg-[#0f1a2a]/92 px-3.5 py-1.5 text-center text-xs text-[#bae6fd]">
-          <span>
-            Waiting for friend in Room{' '}
-            <strong className="font-mono-num tracking-widest text-white">{hud.roomCode}</strong>
-          </span>
+          <span>{t.waitingForFriend}</span>
+          {localHostAddress && (
+            <span className="font-mono-num rounded bg-[#152a42] px-2 py-0.5 text-[11px] font-bold text-white" dir="ltr">
+              {localHostAddress}
+            </span>
+          )}
+          {hud.roomCode && (
+            <span className="font-mono-num rounded bg-[#272042] px-2 py-0.5 text-[11px] font-bold tracking-widest text-[#f5c778]">
+              {hud.roomCode}
+            </span>
+          )}
           <button
             type="button"
             onClick={handleCopyInvite}
             className="flex items-center gap-1 rounded border border-[#38bdf8]/55 bg-[#16304c] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#1e4268]"
           >
             {copiedInvite ? <Check size={12} /> : <Copy size={12} />}
-            {copiedInvite ? 'Copied!' : 'Copy Invite Link'}
+            {copiedInvite ? t.copied : t.copyInvite}
           </button>
         </div>
       )}
@@ -410,14 +431,14 @@ export const GameHud: React.FC<GameHudProps> = ({
           </svg>
 
           {hud.parryBannerTimer > 0 && (
-            <div className="relative left-1/2 mt-2 w-max -translate-x-1/2 rounded border border-[#facc15] bg-[#2a2008]/92 px-3 py-1 font-display text-xs font-bold tracking-[0.2em] text-[#fef08a] uppercase">
-              PERFECT PARRY · DEFLECTED
+            <div className="relative left-1/2 mt-2 w-max -translate-x-1/2 rounded border border-[#facc15] bg-[#2a2008]/92 px-3 py-1 font-display text-xs font-bold tracking-[0.18em] text-[#fef08a] uppercase">
+              {t.perfectParryBanner}
             </div>
           )}
 
           {!hud.pointerLocked && !touchEnabled && (
-            <div className="relative left-1/2 mt-8 w-max -translate-x-1/2 rounded border border-[#d4a459]/30 bg-[#120e1c]/82 px-2.5 py-1 text-[10px] tracking-[0.14em] text-[#d6c2a6] uppercase">
-              Click arena to lock aim · Drag also supported
+            <div className="relative left-1/2 mt-8 w-max -translate-x-1/2 rounded border border-[#d4a459]/30 bg-[#120e1c]/82 px-2.5 py-1 text-[10px] tracking-[0.12em] text-[#d6c2a6] uppercase">
+              {t.clickToLock}
             </div>
           )}
         </div>
@@ -425,7 +446,10 @@ export const GameHud: React.FC<GameHudProps> = ({
 
       {/* DESKTOP BOTTOM PERIMETER HUD (hidden in touch mode to keep mobile viewport uncluttered) */}
       {!layoutEditorOpen && !touchEnabled && hud.phase === 'playing' && (
-        <div className="fixed right-0 bottom-0 left-0 z-30 flex flex-wrap items-end justify-between gap-3 p-3 sm:p-4">
+        <div
+          dir="ltr"
+          className="fixed right-0 bottom-0 left-0 z-30 flex flex-wrap items-end justify-between gap-3 p-3 sm:p-4"
+        >
           {/* Bottom-Left: Health, Mana & Defensive Skills */}
           <div
             style={{
@@ -437,7 +461,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             {/* Health Bar */}
             <div className="w-44 sm:w-52">
               <div className="mb-0.5 flex items-center justify-between text-[10px] font-semibold tracking-wider uppercase">
-                <span className="text-[#f3c6cc]">Vitality</span>
+                <span className="text-[#f3c6cc]">{t.vitality}</span>
                 <span className="font-mono-num text-white">
                   {hud.hp}/{hud.maxHp}
                 </span>
@@ -453,7 +477,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             {/* Mana Bar */}
             <div className="w-44 sm:w-52">
               <div className="mb-0.5 flex items-center justify-between text-[10px] font-semibold tracking-wider uppercase">
-                <span className="text-[#bae6fd]">Arcane Mana</span>
+                <span className="text-[#bae6fd]">{t.arcaneMana}</span>
                 <span className="font-mono-num text-[#7dd3fc]">
                   {hud.mana}/{hud.maxMana}
                 </span>
@@ -478,7 +502,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 }`}
               >
                 <Shield size={12} />
-                <span>RMB Parry</span>
+                <span>{t.rmbParry}</span>
                 {hud.wardCooldown > 0 && (
                   <span className="font-mono-num">{hud.wardCooldown.toFixed(1)}s</span>
                 )}
@@ -492,7 +516,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 }`}
               >
                 <Wind size={12} />
-                <span>Shift Blink</span>
+                <span>{t.shiftBlink}</span>
                 {hud.blinkCooldown > 0 && (
                   <span className="font-mono-num">{hud.blinkCooldown.toFixed(1)}s</span>
                 )}
@@ -510,8 +534,8 @@ export const GameHud: React.FC<GameHudProps> = ({
           >
             {/* Live Q/E Rune Weaver quick buttons */}
             <div className="hidden flex-col gap-1 rounded border border-[#d4a459]/30 bg-[#120e1c]/88 p-2 md:flex">
-              <div className="text-[9px] font-semibold tracking-[0.14em] text-[#b4a490] uppercase">
-                Live Weave
+              <div className="text-[9px] font-semibold tracking-[0.12em] text-[#b4a490] uppercase">
+                {t.liveWeave}
               </div>
               <div className="flex items-center gap-1.5">
                 <button
@@ -562,7 +586,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                     {sp.name}
                   </div>
                   <div className="flex items-center justify-between text-[9px] text-[#afa08e]">
-                    <span>{RUNE_META[rec.runeA].label}</span>
+                    <span>{runeLabels[rec.runeA]}</span>
                     <span className="font-mono-num text-[#7dd3fc]">{sp.manaCost} MP</span>
                   </div>
                   {cd > 0 && (
@@ -581,52 +605,58 @@ export const GameHud: React.FC<GameHudProps> = ({
       {hud.phase === 'paused' && !layoutEditorOpen && (
         <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-[#090710]/82 p-4">
           <div className="w-full max-w-sm rounded-lg border border-[#d4a459]/45 bg-[#141020] p-6 text-center shadow-2xl">
-            <h2 className="font-display text-2xl font-bold tracking-[0.18em] text-[#f7e7c8] uppercase">
-              Sanctum Paused
+            <h2 className="font-display text-2xl font-bold tracking-[0.14em] text-[#f7e7c8] uppercase">
+              {t.sanctumPaused}
             </h2>
-            <p className="mt-1 text-xs text-[#b4a490]">
-              Adjust touch layout, camera sensitivity, or reforge spells.
-            </p>
+            <p className="mt-1 text-xs text-[#b4a490]">{t.pauseSubtitle}</p>
             <div className="mt-5 flex flex-col gap-2.5">
               <button
                 type="button"
                 onClick={onResume}
-                className="rounded border border-[#f5c778] bg-[#b8471c] py-3 font-display text-xs font-bold tracking-[0.16em] text-white uppercase hover:bg-[#cf5323]"
+                className="rounded border border-[#f5c778] bg-[#b8471c] py-3 font-display text-xs font-bold tracking-[0.14em] text-white uppercase hover:bg-[#cf5323]"
               >
-                Resume Duel
+                {t.resumeDuel}
               </button>
               <button
                 type="button"
                 onClick={onOpenLayoutEditor}
-                className="flex items-center justify-center gap-2 rounded border border-[#38bdf8]/45 bg-[#102235] py-2.5 font-display text-xs font-bold tracking-[0.14em] text-[#d6f0ff] uppercase hover:border-[#38bdf8]"
+                className="flex items-center justify-center gap-2 rounded border border-[#38bdf8]/45 bg-[#102235] py-2.5 font-display text-xs font-bold tracking-[0.12em] text-[#d6f0ff] uppercase hover:border-[#38bdf8]"
               >
                 <Sliders size={15} className="text-[#38bdf8]" />
-                Customize Controls &amp; Camera
+                {t.customizeControls}
               </button>
               <button
                 type="button"
                 onClick={onOpenForge}
-                className="flex items-center justify-center gap-2 rounded border border-[#d4a459]/45 bg-[#1f1733] py-2.5 font-display text-xs font-bold tracking-[0.14em] text-[#f3e3c6] uppercase hover:border-[#f0c77c]"
+                className="flex items-center justify-center gap-2 rounded border border-[#d4a459]/45 bg-[#1f1733] py-2.5 font-display text-xs font-bold tracking-[0.12em] text-[#f3e3c6] uppercase hover:border-[#f0c77c]"
               >
                 <Sparkles size={15} className="text-[#eab308]" />
-                Grimoire Forge
+                {t.grimoireForge}
               </button>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={onToggleTouch}
-                  className="flex items-center justify-center gap-1.5 rounded border border-white/15 bg-[#181326] py-2 text-[11px] font-semibold tracking-wider text-[#cfc1ae] uppercase hover:text-white"
+                  className="flex items-center justify-center gap-1 rounded border border-white/15 bg-[#181326] py-2 text-[10px] font-semibold tracking-wider text-[#cfc1ae] uppercase hover:text-white"
                 >
-                  <Smartphone size={13} />
-                  {touchEnabled ? 'Touch: On' : 'Touch: Off'}
+                  <Smartphone size={12} />
+                  {touchEnabled ? t.touchOn : t.touchOff}
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleLanguage}
+                  className="flex items-center justify-center gap-1 rounded border border-white/15 bg-[#181326] py-2 text-[10px] font-bold text-[#f3e3c6] hover:text-white"
+                >
+                  <Languages size={12} className="text-[#38bdf8]" />
+                  {t.languageToggle}
                 </button>
                 <button
                   type="button"
                   onClick={onReturnTitle}
-                  className="flex items-center justify-center gap-1.5 rounded border border-white/15 bg-[#181326] py-2 text-[11px] font-semibold tracking-wider text-[#cfc1ae] uppercase hover:text-white"
+                  className="flex items-center justify-center gap-1 rounded border border-white/15 bg-[#181326] py-2 text-[10px] font-semibold tracking-wider text-[#cfc1ae] uppercase hover:text-white"
                 >
-                  <Home size={13} />
-                  Title
+                  <Home size={12} />
+                  {t.titleShort}
                 </button>
               </div>
             </div>
@@ -638,26 +668,24 @@ export const GameHud: React.FC<GameHudProps> = ({
       {hud.phase === 'round_over' && !layoutEditorOpen && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#090710]/45">
           <div className="rounded-lg border border-[#e4b464] bg-[#141020]/95 px-10 py-6 text-center shadow-2xl">
-            <div className="text-xs font-semibold tracking-[0.22em] text-[#b4a490] uppercase">
-              Round {hud.roundNumber} Complete
+            <div className="text-xs font-semibold tracking-[0.18em] text-[#b4a490] uppercase">
+              {t.roundComplete.replace('{n}', String(hud.roundNumber))}
             </div>
             <div
-              className={`mt-1 font-display text-3xl font-bold tracking-[0.16em] uppercase ${
+              className={`mt-1 font-display text-3xl font-bold tracking-[0.12em] uppercase ${
                 hud.roundWinner === 'player' ? 'text-[#f5c778]' : 'text-[#fb7185]'
               }`}
             >
               {hud.roundWinner === 'player'
-                ? 'Sanctum Claimed'
+                ? t.sanctumClaimed
                 : hud.roundWinner === 'rival'
-                ? 'Banished'
-                : 'Stalemate'}
+                ? t.banished
+                : t.stalemate}
             </div>
             <div className="font-mono-num mt-2 text-sm text-[#dfd2c0]">
-              YOU {hud.playerRounds} — {hud.rivalRounds} {hud.rivalName}
+              {t.you} {hud.playerRounds} — {hud.rivalRounds} {hud.rivalName}
             </div>
-            <div className="mt-2 text-[11px] text-[#a59684]">
-              Restoring shattered stone pillars for next round...
-            </div>
+            <div className="mt-2 text-[11px] text-[#a59684]">{t.restoringPillars}</div>
           </div>
         </div>
       )}
@@ -666,24 +694,24 @@ export const GameHud: React.FC<GameHudProps> = ({
       {hud.phase === 'match_over' && !layoutEditorOpen && (
         <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-[#090710]/82 p-4">
           <div className="w-full max-w-md rounded-lg border border-[#e4b464]/65 bg-[#141020] p-7 text-center shadow-2xl">
-            <div className="text-xs font-semibold tracking-[0.24em] text-[#b4a490] uppercase">
-              {hud.mode === 'lan' ? 'LAN PvP Match Complete' : 'Duel Complete'}
+            <div className="text-xs font-semibold tracking-[0.2em] text-[#b4a490] uppercase">
+              {hud.mode === 'lan' ? t.lanMatchComplete : t.duelComplete}
             </div>
             <h2
-              className={`mt-2 font-display text-3xl font-extrabold tracking-[0.16em] uppercase ${
+              className={`mt-2 font-display text-3xl font-extrabold tracking-[0.12em] uppercase ${
                 hud.matchWinner === 'player' ? 'text-[#f7cf86]' : 'text-[#fb7185]'
               }`}
             >
-              {hud.matchWinner === 'player' ? 'Archmage Victorious' : 'Defeated'}
+              {hud.matchWinner === 'player' ? t.archmageVictorious : t.defeated}
             </h2>
             <div className="font-mono-num mt-3 text-lg font-bold text-white">
               {hud.playerRounds} — {hud.rivalRounds}
             </div>
 
-            <div className="mt-5 grid grid-cols-2 gap-2.5 text-left">
+            <div className="mt-5 grid grid-cols-2 gap-2.5 text-start">
               <div className="rounded border border-white/10 bg-[#1c162b] px-3 py-2.5">
                 <div className="text-[10px] tracking-wider text-[#b4a490] uppercase">
-                  Perfect Parries
+                  {t.perfectParries}
                 </div>
                 <div className="font-mono-num mt-0.5 text-lg font-bold text-[#facc15]">
                   {hud.parryCount}
@@ -691,7 +719,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               </div>
               <div className="rounded border border-white/10 bg-[#1c162b] px-3 py-2.5">
                 <div className="text-[10px] tracking-wider text-[#b4a490] uppercase">
-                  Stone Shattered
+                  {t.stoneShattered}
                 </div>
                 <div className="font-mono-num mt-0.5 text-lg font-bold text-[#ff8652]">
                   {hud.blocksDestroyed}
@@ -703,18 +731,18 @@ export const GameHud: React.FC<GameHudProps> = ({
               <button
                 type="button"
                 onClick={onRematch}
-                className="flex flex-1 items-center justify-center gap-2 rounded border border-[#f5c778] bg-[#b8471c] py-3 font-display text-xs font-bold tracking-[0.16em] text-white uppercase hover:bg-[#cf5323]"
+                className="flex flex-1 items-center justify-center gap-2 rounded border border-[#f5c778] bg-[#b8471c] py-3 font-display text-xs font-bold tracking-[0.14em] text-white uppercase hover:bg-[#cf5323]"
               >
                 <RotateCcw size={15} />
-                Rematch
+                {t.rematch}
               </button>
               <button
                 type="button"
                 onClick={onReturnTitle}
-                className="flex flex-1 items-center justify-center gap-2 rounded border border-[#d4a459]/40 bg-[#1e1730] py-3 font-display text-xs font-bold tracking-[0.14em] text-[#f3e3c6] uppercase hover:border-[#f0c77c]"
+                className="flex flex-1 items-center justify-center gap-2 rounded border border-[#d4a459]/40 bg-[#1e1730] py-3 font-display text-xs font-bold tracking-[0.12em] text-[#f3e3c6] uppercase hover:border-[#f0c77c]"
               >
                 <Home size={15} />
-                Title Screen
+                {t.returnToTitle}
               </button>
             </div>
           </div>

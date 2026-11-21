@@ -1,19 +1,21 @@
 import React, { useState } from 'react';
-import { Check, RotateCcw, Sliders, Move, X } from 'lucide-react';
+import { Check, RotateCcw, Sliders, Move, X, Languages } from 'lucide-react';
 import {
   CLAW_PLACEMENTS,
   clonePlacements,
   COMPACT_PLACEMENTS,
-  CONTROL_LABELS,
   ControlSlotId,
   ControlsSettings,
   DEFAULT_CONTROLS_SETTINGS,
   DEFAULT_PLACEMENTS,
 } from '../game/controlsLayout';
+import { CONTROL_LABELS_I18N, Language, STRINGS } from '../game/i18n';
 
 interface LayoutEditorOverlayProps {
   settings: ControlsSettings;
   selectedControl: ControlSlotId;
+  lang: Language;
+  onChangeLanguage: (lang: Language) => void;
   onChangeSettings: (next: ControlsSettings) => void;
   onSaveAndClose: () => void;
   onCancel: () => void;
@@ -22,11 +24,15 @@ interface LayoutEditorOverlayProps {
 export const LayoutEditorOverlay: React.FC<LayoutEditorOverlayProps> = ({
   settings,
   selectedControl,
+  lang,
+  onChangeLanguage,
   onChangeSettings,
   onSaveAndClose,
   onCancel,
 }) => {
   const [tab, setTab] = useState<'buttons' | 'camera'>('buttons');
+  const t = STRINGS[lang];
+  const controlLabels = CONTROL_LABELS_I18N[lang];
 
   const currentPlacement = settings.placements[selectedControl];
 
@@ -76,7 +82,7 @@ export const LayoutEditorOverlay: React.FC<LayoutEditorOverlayProps> = ({
       />
 
       {/* Compact Top Floating Inspector Bar (leaves 80%+ of screen open for dragging!) */}
-      <div className="pointer-events-auto mx-auto mt-2.5 flex w-[min(640px,96vw)] flex-col gap-2 rounded-lg border border-[#e4b464]/55 bg-[#120e1e]/95 px-3.5 py-2.5 text-[#f5ece0] shadow-2xl">
+      <div className="pointer-events-auto mx-auto mt-2.5 flex w-[min(660px,96vw)] flex-col gap-2 rounded-lg border border-[#e4b464]/55 bg-[#120e1e]/95 px-3.5 py-2.5 text-[#f5ece0] shadow-2xl">
         {/* Top Row: Tabs + Save / Cancel */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
@@ -90,7 +96,7 @@ export const LayoutEditorOverlay: React.FC<LayoutEditorOverlayProps> = ({
               }`}
             >
               <Move size={12} />
-              Touch Layout
+              {t.touchLayoutTab}
             </button>
             <button
               type="button"
@@ -102,7 +108,7 @@ export const LayoutEditorOverlay: React.FC<LayoutEditorOverlayProps> = ({
               }`}
             >
               <Sliders size={12} />
-              Camera &amp; HUD
+              {t.cameraHudTab}
             </button>
           </div>
 
@@ -113,13 +119,13 @@ export const LayoutEditorOverlay: React.FC<LayoutEditorOverlayProps> = ({
               className="flex items-center gap-1 rounded border border-white/15 bg-[#1a1428] px-2.5 py-1 text-[11px] font-semibold text-[#cfc1ae] hover:text-white"
             >
               <RotateCcw size={12} />
-              Reset
+              {t.reset}
             </button>
             <button
               type="button"
               onClick={onCancel}
               className="flex items-center gap-1 rounded border border-white/15 bg-[#1a1428] px-2 py-1 text-[11px] font-semibold text-[#cfc1ae] hover:text-white"
-              aria-label="Cancel layout edits"
+              aria-label={t.cancel}
             >
               <X size={13} />
             </button>
@@ -129,7 +135,7 @@ export const LayoutEditorOverlay: React.FC<LayoutEditorOverlayProps> = ({
               className="flex items-center gap-1 rounded border border-[#f5c778] bg-[#b8471c] px-3 py-1 font-display text-[11px] font-bold tracking-wider text-white uppercase hover:bg-[#cf5323]"
             >
               <Check size={13} />
-              Save
+              {t.save}
             </button>
           </div>
         </div>
@@ -139,16 +145,16 @@ export const LayoutEditorOverlay: React.FC<LayoutEditorOverlayProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-white/10 pt-2">
             <div className="flex items-center gap-2">
               <span className="text-[10px] font-semibold tracking-wider text-[#b4a490] uppercase">
-                Selected:
+                {t.selected}
               </span>
               <span className="rounded bg-[#292040] px-2 py-0.5 text-[11px] font-bold text-[#f5c778]">
-                {CONTROL_LABELS[selectedControl]}
+                {controlLabels[selectedControl]}
               </span>
             </div>
 
             <div className="flex flex-1 flex-wrap items-center gap-3">
               <label className="flex min-w-[130px] flex-1 items-center gap-2 text-[11px]">
-                <span className="text-[#c7b7a3]">Size</span>
+                <span className="text-[#c7b7a3]">{t.size}</span>
                 <input
                   type="range"
                   min={0.6}
@@ -164,7 +170,7 @@ export const LayoutEditorOverlay: React.FC<LayoutEditorOverlayProps> = ({
               </label>
 
               <label className="flex min-w-[130px] flex-1 items-center gap-2 text-[11px]">
-                <span className="text-[#c7b7a3]">Opacity</span>
+                <span className="text-[#c7b7a3]">{t.opacity}</span>
                 <input
                   type="range"
                   min={0.3}
@@ -181,39 +187,39 @@ export const LayoutEditorOverlay: React.FC<LayoutEditorOverlayProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5 text-[10px]">
-              <span className="text-[#a69684] uppercase">Presets:</span>
+              <span className="text-[#a69684] uppercase">{t.presets}</span>
               <button
                 type="button"
                 onClick={() => applyPreset('default')}
                 className="rounded border border-white/15 bg-[#1b152a] px-2 py-0.5 text-[#e2d6c5] hover:border-[#e4b464]"
               >
-                Default
+                {t.presetDefault}
               </button>
               <button
                 type="button"
                 onClick={() => applyPreset('compact')}
                 className="rounded border border-white/15 bg-[#1b152a] px-2 py-0.5 text-[#e2d6c5] hover:border-[#e4b464]"
               >
-                Compact
+                {t.presetCompact}
               </button>
               <button
                 type="button"
                 onClick={() => applyPreset('claw')}
                 className="rounded border border-white/15 bg-[#1b152a] px-2 py-0.5 text-[#e2d6c5] hover:border-[#e4b464]"
               >
-                4-Finger Claw
+                {t.presetClaw}
               </button>
             </div>
           </div>
         ) : (
-          /* Tab 2: Camera Sensitivity, Smoothing, HUD Scale & Invert Y */
+          /* Tab 2: Camera Sensitivity, Camera Deadzone, Smoothing, HUD Scale, Invert Y & Language */
           <div className="grid gap-2.5 border-t border-white/10 pt-2 sm:grid-cols-2">
             <label className="flex items-center gap-2 text-[11px]">
-              <span className="w-24 text-[#c7b7a3]">Aim Sensitivity</span>
+              <span className="w-28 shrink-0 text-[#c7b7a3]">{t.cameraSensitivity}</span>
               <input
                 type="range"
-                min={0.4}
-                max={2.4}
+                min={0.2}
+                max={3.5}
                 step={0.05}
                 value={settings.lookSensitivity}
                 onChange={(e) =>
@@ -224,13 +230,34 @@ export const LayoutEditorOverlay: React.FC<LayoutEditorOverlayProps> = ({
                 }
                 className="w-full accent-[#e4b464]"
               />
-              <span className="font-mono-num w-10 text-right text-[10px] text-white">
+              <span className="font-mono-num w-11 text-right text-[10px] text-white">
                 {settings.lookSensitivity.toFixed(2)}x
               </span>
             </label>
 
             <label className="flex items-center gap-2 text-[11px]">
-              <span className="w-24 text-[#c7b7a3]">Cam Smoothing</span>
+              <span className="w-28 shrink-0 text-[#c7b7a3]">{t.cameraDeadzone}</span>
+              <input
+                type="range"
+                min={0}
+                max={24}
+                step={1}
+                value={settings.lookDeadzone}
+                onChange={(e) =>
+                  onChangeSettings({
+                    ...settings,
+                    lookDeadzone: Number(e.target.value),
+                  })
+                }
+                className="w-full accent-[#f97316]"
+              />
+              <span className="font-mono-num w-11 text-right text-[10px] text-white">
+                {Math.round(settings.lookDeadzone)} {t.pxUnit}
+              </span>
+            </label>
+
+            <label className="flex items-center gap-2 text-[11px]">
+              <span className="w-28 shrink-0 text-[#c7b7a3]">{t.cameraSmoothing}</span>
               <input
                 type="range"
                 min={0}
@@ -245,13 +272,13 @@ export const LayoutEditorOverlay: React.FC<LayoutEditorOverlayProps> = ({
                 }
                 className="w-full accent-[#38bdf8]"
               />
-              <span className="font-mono-num w-10 text-right text-[10px] text-white">
+              <span className="font-mono-num w-11 text-right text-[10px] text-white">
                 {Math.round(settings.lookSmoothing * 100)}%
               </span>
             </label>
 
             <label className="flex items-center gap-2 text-[11px]">
-              <span className="w-24 text-[#c7b7a3]">HUD Size</span>
+              <span className="w-28 shrink-0 text-[#c7b7a3]">{t.hudSize}</span>
               <input
                 type="range"
                 min={0.7}
@@ -266,13 +293,13 @@ export const LayoutEditorOverlay: React.FC<LayoutEditorOverlayProps> = ({
                 }
                 className="w-full accent-[#e4b464]"
               />
-              <span className="font-mono-num w-10 text-right text-[10px] text-white">
+              <span className="font-mono-num w-11 text-right text-[10px] text-white">
                 {Math.round(settings.hudScale * 100)}%
               </span>
             </label>
 
-            <label className="flex cursor-pointer items-center justify-between rounded border border-white/10 bg-[#1a1428] px-2.5 py-1 text-[11px]">
-              <span className="text-[#c7b7a3]">Invert Look Y-Axis</span>
+            <label className="flex cursor-pointer items-center justify-between rounded border border-white/10 bg-[#1a1428] px-2.5 py-1.5 text-[11px]">
+              <span className="text-[#c7b7a3]">{t.invertY}</span>
               <input
                 type="checkbox"
                 checked={settings.invertY}
@@ -285,14 +312,45 @@ export const LayoutEditorOverlay: React.FC<LayoutEditorOverlayProps> = ({
                 className="accent-[#e4b464]"
               />
             </label>
+
+            <div className="flex items-center justify-between rounded border border-white/10 bg-[#1a1428] px-2.5 py-1 text-[11px]">
+              <span className="flex items-center gap-1.5 text-[#c7b7a3]">
+                <Languages size={13} className="text-[#e4b464]" />
+                {t.languageLabel}
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => onChangeLanguage('en')}
+                  className={`rounded px-2 py-0.5 text-[10px] font-bold ${
+                    lang === 'en'
+                      ? 'bg-[#e4b464] text-[#140f1e]'
+                      : 'bg-[#120e1c] text-[#bfb09d] hover:text-white'
+                  }`}
+                >
+                  EN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeLanguage('ar')}
+                  className={`rounded px-2 py-0.5 text-[10px] font-bold ${
+                    lang === 'ar'
+                      ? 'bg-[#e4b464] text-[#140f1e]'
+                      : 'bg-[#120e1c] text-[#bfb09d] hover:text-white'
+                  }`}
+                >
+                  عربي
+                </button>
+              </div>
+            </div>
           </div>
         )}
       </div>
 
       {/* Subtle hint pill at bottom center */}
       {tab === 'buttons' && (
-        <div className="pointer-events-none fixed bottom-2 left-1/2 -translate-x-1/2 rounded bg-[#120e1c]/88 px-3 py-1 text-[10px] tracking-wider text-[#d6c2a6] uppercase">
-          Drag any button to reposition · Tap to resize or fade · Saved automatically to device
+        <div className="pointer-events-none fixed bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-[#120e1c]/88 px-3 py-1 text-[10px] tracking-wider text-[#d6c2a6] uppercase">
+          {t.editorHint}
         </div>
       )}
     </div>

@@ -13,6 +13,14 @@ import {
   saveControlsSettings,
 } from './game/controlsLayout';
 import { SanctumEngine } from './game/engine';
+import {
+  applyDocumentLanguage,
+  Language,
+  loadLanguage,
+  saveLanguage,
+  STRINGS,
+} from './game/i18n';
+import { startNativeLanHost, stopNativeLanHost } from './game/lanDiscovery';
 import { isNativeAndroidApp } from './game/serverConfig';
 import { DEFAULT_GRIMOIRE } from './game/spells';
 import { HudSnapshot, SpellRecipe } from './game/types';
@@ -74,6 +82,7 @@ export default function App() {
     { ...DEFAULT_GRIMOIRE[1] },
     { ...DEFAULT_GRIMOIRE[2] },
   ]);
+  const [lang, setLang] = useState<Language>(() => loadLanguage());
   const [controlsSettings, setControlsSettings] = useState<ControlsSettings>(() =>
     loadControlsSettings()
   );
@@ -96,6 +105,7 @@ export default function App() {
     return Boolean(params.get('room'));
   });
   const [lanError, setLanError] = useState<string | null>(null);
+  const [localHostAddress, setLocalHostAddress] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
   const [touchEnabled, setTouchEnabled] = useState(() => {
     if (typeof window === 'undefined') return false;
@@ -104,6 +114,11 @@ export default function App() {
 
   const controlsSettingsRef = useRef(controlsSettings);
   controlsSettingsRef.current = controlsSettings;
+
+  // Apply HTML lang + dir whenever language changes
+  useEffect(() => {
+    applyDocumentLanguage(lang);
+  }, [lang]);
 
   useEffect(() => {
     const mountEl = canvasMountRef.current;
@@ -128,26 +143,42 @@ export default function App() {
     const initialCfg = controlsSettingsRef.current;
     engine.setCameraSettings({
       sensitivity: initialCfg.lookSensitivity,
+      deadzone: initialCfg.lookDeadzone,
       smoothing: initialCfg.lookSmoothing,
       invertY: initialCfg.invertY,
     });
     engineRef.current = engine;
 
     return () => {
+      void stopNativeLanHost();
       engine.dispose();
       engineRef.current = null;
     };
   }, []);
 
-  // Push live camera sensitivity, smoothing & invertY changes to the 3D engine
+  // Push live camera sensitivity, deadzone, smoothing & invertY changes to the 3D engine
   useEffect(() => {
     const active = layoutEditorOpen ? draftSettings : controlsSettings;
     engineRef.current?.setCameraSettings({
       sensitivity: active.lookSensitivity,
+      deadzone: active.lookDeadzone,
       smoothing: active.lookSmoothing,
       invertY: active.invertY,
     });
   }, [controlsSettings, draftSettings, layoutEditorOpen]);
+
+  const handleChangeLanguage = useCallback((next: Language) => {
+    setLang(next);
+    saveLanguage(next);
+  }, []);
+
+  const handleToggleLanguage = useCallback(() => {
+    setLang((prev) => {
+      const next: Language = prev === 'en' ? 'ar' : 'en';
+      saveLanguage(next);
+      return next;
+    });
+  }, []);
 
   const handleToggleMute = useCallback(() => {
     setMuted((prev) => {
@@ -209,6 +240,8 @@ export default function App() {
   }, []);
 
   const handleStartSolo = useCallback(() => {
+    void stopNativeLanHost();
+    setLocalHostAddress(null);
     setForgeOpen(false);
     setLanOpen(false);
     setLayoutEditorOpen(false);
@@ -217,19 +250,43 @@ export default function App() {
 
   const handleHostLan = useCallback(
     (wizardName: string, customCode?: string, serverUrl?: string) => {
+      void stopNativeLanHost();
+      setLocalHostAddress(null);
       setLanError(null);
       engineRef.current?.connectLan('host', wizardName, customCode, serverUrl);
     },
     []
   );
 
+  const handleHostOfflineWifi = useCallback(
+    async (wizardName: string) => {
+      setLanError(null);
+      try {
+        const res = await startNativeLanHost(wizardName);
+        setLocalHostAddress(`${res.ip}:${res.port}`);
+        engineRef.current?.connectLan('host', wizardName, res.roomCode, res.wsUrl);
+      } catch {
+        setLanError(STRINGS[lang].hostingStartError);
+      }
+    },
+    [lang]
+  );
+
   const handleJoinLan = useCallback(
     (wizardName: string, code: string, serverUrl?: string) => {
+      void stopNativeLanHost();
+      setLocalHostAddress(null);
       setLanError(null);
       engineRef.current?.connectLan('join', wizardName, code, serverUrl);
     },
     []
   );
+
+  const handleReturnTitle = useCallback(() => {
+    void stopNativeLanHost();
+    setLocalHostAddress(null);
+    engineRef.current?.returnToTitle();
+  }, []);
 
   const handleSaveGrimoire = useCallback((recipes: [SpellRecipe, SpellRecipe, SpellRecipe]) => {
     setGrimoire(recipes);
@@ -252,6 +309,8 @@ export default function App() {
       {/* Title Screen over live orbiting 3D Sky-Sanctum */}
       {hud.phase === 'title' && !layoutEditorOpen && (
         <TitleScreen
+          lang={lang}
+          onToggleLanguage={handleToggleLanguage}
           onStartSolo={handleStartSolo}
           onOpenLan={() => {
             setLanError(null);
@@ -272,16 +331,19 @@ export default function App() {
           hud={hud}
           grimoire={grimoire}
           controlsSettings={layoutEditorOpen ? draftSettings : controlsSettings}
+          lang={lang}
+          localHostAddress={localHostAddress}
           layoutEditorOpen={layoutEditorOpen}
           muted={muted}
           touchEnabled={touchEnabled}
+          onToggleLanguage={handleToggleLanguage}
           onToggleMute={handleToggleMute}
           onToggleTouch={() => setTouchEnabled((v) => !v)}
           onOpenLayoutEditor={handleOpenLayoutEditor}
           onPause={() => engineRef.current?.setPaused(true)}
           onResume={() => engineRef.current?.setPaused(false)}
           onRematch={() => engineRef.current?.requestRematch()}
-          onReturnTitle={() => engineRef.current?.returnToTitle()}
+          onReturnTitle={handleReturnTitle}
           onOpenForge={() => setForgeOpen(true)}
           onSelectSlot={(idx) => engineRef.current?.selectSlot(idx)}
           onCycleWeave={handleCycleWeave}
@@ -302,6 +364,7 @@ export default function App() {
             hud={hud}
             grimoire={grimoire}
             settings={draftSettings}
+            lang={lang}
             editMode
             selectedControl={selectedControl}
             onSelectControl={setSelectedControl}
@@ -319,6 +382,8 @@ export default function App() {
           <LayoutEditorOverlay
             settings={draftSettings}
             selectedControl={selectedControl}
+            lang={lang}
+            onChangeLanguage={handleChangeLanguage}
             onChangeSettings={setDraftSettings}
             onSaveAndClose={handleSaveLayoutEditor}
             onCancel={handleCancelLayoutEditor}
@@ -329,16 +394,19 @@ export default function App() {
       {/* Handcrafted Spell Forge Modal */}
       {forgeOpen && (
         <GrimoireForge
+          lang={lang}
           grimoire={grimoire}
           onSave={handleSaveGrimoire}
           onClose={() => setForgeOpen(false)}
         />
       )}
 
-      {/* LAN & Room PvP Lobby Modal */}
+      {/* Local Wi-Fi UDP LAN PvP Lobby Modal */}
       {lanOpen && (
         <LanLobbyModal
+          lang={lang}
           onHost={handleHostLan}
+          onHostOfflineWifi={(name) => void handleHostOfflineWifi(name)}
           onJoin={handleJoinLan}
           onClose={() => setLanOpen(false)}
           errorMessage={lanError}
@@ -346,8 +414,8 @@ export default function App() {
         />
       )}
 
-      {/* Non-intrusive Offline Connectivity Indicator */}
-      <OfflineIndicator />
+      {/* Non-intrusive Offline Connectivity Indicator (web only; Android APK works offline natively) */}
+      <OfflineIndicator lang={lang} />
     </div>
   );
 }

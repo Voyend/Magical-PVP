@@ -11695,15 +11695,6 @@ var SanctumAudio = class {
 };
 var sanctumAudio = new SanctumAudio();
 // src/game/controlsLayout.ts
-var CONTROL_LABELS = {
-	joystick: "Move Joystick",
-	cast: "Cast / Charge",
-	ward: "Parry Ward",
-	blink: "Blink Dash",
-	jump: "Jump",
-	spells: "Spell Slots",
-	weave: "Quick Weave"
-};
 var STORAGE_KEY$1 = "sanctum_controls_layout_v1";
 var DEFAULT_PLACEMENTS = {
 	joystick: {
@@ -11841,6 +11832,7 @@ var DEFAULT_CONTROLS_SETTINGS = {
 	version: 1,
 	placements: clonePlacements(DEFAULT_PLACEMENTS),
 	lookSensitivity: 1.05,
+	lookDeadzone: 2,
 	lookSmoothing: .35,
 	hudScale: .88,
 	invertY: false
@@ -11892,7 +11884,8 @@ function loadControlsSettings() {
 				spells: sanitizePlacement(rawPlacements.spells, DEFAULT_PLACEMENTS.spells),
 				weave: sanitizePlacement(rawPlacements.weave, DEFAULT_PLACEMENTS.weave)
 			},
-			lookSensitivity: clamp$1(typeof parsed.lookSensitivity === "number" ? parsed.lookSensitivity : DEFAULT_CONTROLS_SETTINGS.lookSensitivity, .4, 2.4),
+			lookSensitivity: clamp$1(typeof parsed.lookSensitivity === "number" ? parsed.lookSensitivity : DEFAULT_CONTROLS_SETTINGS.lookSensitivity, .2, 3.5),
+			lookDeadzone: clamp$1(typeof parsed.lookDeadzone === "number" ? parsed.lookDeadzone : DEFAULT_CONTROLS_SETTINGS.lookDeadzone, 0, 24),
 			lookSmoothing: clamp$1(typeof parsed.lookSmoothing === "number" ? parsed.lookSmoothing : DEFAULT_CONTROLS_SETTINGS.lookSmoothing, 0, 1),
 			hudScale: clamp$1(typeof parsed.hudScale === "number" ? parsed.hudScale : DEFAULT_CONTROLS_SETTINGS.hudScale, .7, 1.2),
 			invertY: Boolean(parsed.invertY)
@@ -49787,34 +49780,6 @@ var RUNE_META = {
 		trait: "Seismic knockback & conjures stone cover"
 	}
 };
-var SHAPE_META = {
-	orb: {
-		label: "Arcane Orb",
-		desc: "Balanced bolt with crisp travel & splash"
-	},
-	lance: {
-		label: "Piercing Lance",
-		desc: "Razor-fast snipe bolt, tight radius"
-	},
-	mortar: {
-		label: "Siege Mortar",
-		desc: "Arched lob over cover with huge demolition radius"
-	}
-};
-var AUGMENT_META = {
-	overcharge: {
-		label: "Overcharge",
-		desc: "+28% wizard damage, slightly higher mana cost"
-	},
-	swiftcast: {
-		label: "Swiftcast",
-		desc: "-26% cooldown & +22% projectile speed"
-	},
-	siege: {
-		label: "Breachbreaker",
-		desc: "+85% structural destruction & +25% blast radius"
-	}
-};
 var COMBO_TABLE = {
 	"ignis+ignis": {
 		name: "Cataclysm Meteor",
@@ -50560,7 +50525,7 @@ function isNativeAndroidApp() {
 function normalizeServerUrl(input) {
 	const trimmed = input.trim().replace(/\/+$/, "");
 	if (!trimmed) return "";
-	if (/^https?:\/\//i.test(trimmed)) return trimmed;
+	if (/^(https?|wss?):\/\//i.test(trimmed)) return trimmed;
 	return `http://${trimmed}`;
 }
 function getArenaServerUrl() {
@@ -50582,6 +50547,7 @@ function buildWsUrl(serverBaseUrl) {
 	const base = normalizeServerUrl(serverBaseUrl || getArenaServerUrl());
 	try {
 		const u = new URL(base);
+		if (u.protocol === "ws:" || u.protocol === "wss:") return `${u.protocol}//${u.host}${u.pathname && u.pathname !== "/" ? u.pathname : "/ws"}`;
 		return `${u.protocol === "https:" ? "wss:" : "ws:"}//${u.host}/ws`;
 	} catch {
 		return `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}/ws`;
@@ -50870,6 +50836,7 @@ var SanctumEngine = class {
 		this.targetYaw = 0;
 		this.targetPitch = 0;
 		this.lookSensitivity = 1.05;
+		this.lookDeadzone = 2;
 		this.lookSmoothing = .35;
 		this.invertY = false;
 		this.playerHeight = 1.72;
@@ -51365,7 +51332,8 @@ var SanctumEngine = class {
 		this.emitHud();
 	}
 	setCameraSettings(opts) {
-		this.lookSensitivity = MathUtils.clamp(opts.sensitivity, .4, 2.4);
+		this.lookSensitivity = MathUtils.clamp(opts.sensitivity, .2, 3.5);
+		if (typeof opts.deadzone === "number") this.lookDeadzone = MathUtils.clamp(opts.deadzone, 0, 24);
 		this.lookSmoothing = MathUtils.clamp(opts.smoothing, 0, 1);
 		this.invertY = Boolean(opts.invertY);
 	}
@@ -51375,8 +51343,16 @@ var SanctumEngine = class {
 	}
 	addTouchLook(dx, dy) {
 		if (this.phase !== "playing") return;
-		const cdx = MathUtils.clamp(dx, -110, 110);
-		const cdy = MathUtils.clamp(dy, -110, 110);
+		let cdx = MathUtils.clamp(dx, -110, 110);
+		let cdy = MathUtils.clamp(dy, -110, 110);
+		const rawMag = Math.hypot(cdx, cdy);
+		const microDeadzone = this.lookDeadzone * .14;
+		if (rawMag <= microDeadzone) return;
+		if (microDeadzone > 0 && rawMag > 0) {
+			const scale = (rawMag - microDeadzone) / rawMag;
+			cdx *= scale;
+			cdy *= scale;
+		}
 		const accel = 1 + Math.min(.65, Math.hypot(cdx, cdy) * .018);
 		const sens = .0044 * this.lookSensitivity * accel;
 		const ySign = this.invertY ? -1 : 1;
@@ -52675,6 +52651,403 @@ var SanctumEngine = class {
 		if (this.renderer.domElement.parentNode === this.container) this.container.removeChild(this.renderer.domElement);
 	}
 };
+// src/game/i18n.ts
+var LANG_STORAGE_KEY = "sanctum_lang_v1";
+function loadLanguage() {
+	if (typeof window === "undefined") return "en";
+	try {
+		const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
+		if (saved === "ar" || saved === "en") return saved;
+	} catch {}
+	return "en";
+}
+function saveLanguage(lang) {
+	if (typeof window === "undefined") return;
+	try {
+		window.localStorage.setItem(LANG_STORAGE_KEY, lang);
+	} catch {}
+	applyDocumentLanguage(lang);
+}
+function applyDocumentLanguage(lang) {
+	if (typeof document === "undefined") return;
+	document.documentElement.lang = lang;
+	document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+}
+var STRINGS = {
+	en: {
+		appTitleUpper: "SHATTERED",
+		appTitleLower: "SANCTUM",
+		subtitle: "First-Person Spellweaving PvP · Destructible Stone · Offline Wi-Fi LAN",
+		enterDuel: "Enter Duel",
+		lanArena: "Wi-Fi LAN Arena",
+		grimoireForge: "Grimoire Forge",
+		controls: "Controls",
+		languageToggle: "العربية",
+		touchHint: "Drag anywhere to aim · Hold Cast to charge & aim · Tap Controls above to customize",
+		desktopHint: "WASD Move · LMB Cast (Hold Charge) · RMB / F Parry · Shift Blink · 1–3 Spells · Q/E Weave · Esc Pause",
+		muteAudio: "Mute audio",
+		unmuteAudio: "Unmute audio",
+		you: "YOU",
+		roundShort: "R",
+		roundLabel: "ROUND",
+		hpShort: "HP",
+		mpShort: "MP",
+		vitality: "Vitality",
+		arcaneMana: "Arcane Mana",
+		ruinsShattered: "RUINS SHATTERED",
+		roomLabel: "ROOM",
+		rmbParry: "RMB Parry",
+		shiftBlink: "Shift Blink",
+		liveWeave: "Live Weave",
+		waitingForFriend: "Waiting for player on local Wi-Fi",
+		roomCodeTag: "Room",
+		hostAddressTag: "Wi-Fi Host",
+		copyInvite: "Copy Invite Link",
+		copied: "Copied!",
+		perfectParryBanner: "PERFECT PARRY · DEFLECTED",
+		clickToLock: "Click arena to lock aim · Drag also supported",
+		castLabel: "CAST",
+		parryLabel: "PARRY",
+		sanctumPaused: "Sanctum Paused",
+		pauseSubtitle: "Adjust touch layout, camera sensitivity, language, or reforge spells.",
+		resumeDuel: "Resume Duel",
+		customizeControls: "Customize Controls & Camera",
+		touchOn: "Touch: On",
+		touchOff: "Touch: Off",
+		titleShort: "Title",
+		returnToTitle: "Return to Title",
+		roundComplete: "Round {n} Complete",
+		sanctumClaimed: "Sanctum Claimed",
+		banished: "Banished",
+		stalemate: "Stalemate",
+		restoringPillars: "Restoring shattered stone pillars for next round...",
+		lanMatchComplete: "Wi-Fi LAN Match Complete",
+		duelComplete: "Duel Complete",
+		archmageVictorious: "Archmage Victorious",
+		defeated: "Defeated",
+		perfectParries: "Perfect Parries",
+		stoneShattered: "Stone Shattered",
+		rematch: "Rematch",
+		touchLayoutTab: "Touch Layout",
+		cameraHudTab: "Camera & HUD",
+		reset: "Reset",
+		save: "Save",
+		cancel: "Cancel",
+		selected: "Selected:",
+		size: "Size",
+		opacity: "Opacity",
+		presets: "Presets:",
+		presetDefault: "Default",
+		presetCompact: "Compact",
+		presetClaw: "4-Finger Claw",
+		cameraSensitivity: "Camera Sensitivity",
+		cameraDeadzone: "Camera Deadzone",
+		cameraSmoothing: "Cam Smoothing",
+		hudSize: "HUD Size",
+		invertY: "Invert Look Y-Axis",
+		languageLabel: "Language",
+		editorHint: "Drag any button to reposition · Tap to resize or fade · Saved automatically to device",
+		pxUnit: "px",
+		lanModalTitle: "Local Wi-Fi LAN Arena",
+		offlineWifiBadge: "Offline Wi-Fi UDP Discovery · No Internet Needed",
+		localDeviceIp: "Your Wi-Fi IP",
+		scanningWifi: "Scanning local Wi-Fi (UDP 41234)...",
+		wizardTitle: "Wizard Name",
+		wizardPlaceholder: "Archmage",
+		hostLocalWifi: "Host Local Wi-Fi Arena",
+		hostLocalDesc: "Broadcasts IP & port over UDP so nearby players auto-discover you offline",
+		hostServerRoom: "Host New Sanctum",
+		hostServerDesc: "Creates a LAN room & broadcasts on local Wi-Fi",
+		discoveredHostsTitle: "Nearby Wi-Fi Arenas (UDP Auto-Discovery)",
+		refresh: "Refresh",
+		wizardsCount: "{p}/{max} Wizards · Round {r}",
+		full: "Full",
+		joinDuel: "Join Duel",
+		noUdpHostsApk: "No nearby Wi-Fi hosts detected yet. Make sure both phones are on the same Wi-Fi or Hotspot, then tap Host Local Wi-Fi Arena on one phone.",
+		noUdpHostsWeb: "No open LAN rooms found yet. Tap Host New Sanctum or connect to a friend’s IP below.",
+		manualConnectToggle: "Manual IP : Port / Custom Server",
+		manualConnectHint: "If a router blocks UDP broadcasts, enter the host’s IP & port (e.g. 192.168.1.42:38420 or 192.168.1.42:3000) and optional room code.",
+		serverIpPlaceholder: "192.168.1.42:38420",
+		roomCodePlaceholder: "Room Code (optional)",
+		connectManual: "Connect Direct",
+		joinByCode: "Join By Room Code",
+		joinBtn: "Join",
+		copyLink: "Copy Link",
+		hostingStartError: "Could not start local Wi-Fi host.",
+		forgeTitle: "Grimoire Spell Forge",
+		loadoutSlots: "Loadout Slots (Keys 1–3)",
+		slotLabel: "SLOT",
+		restoreDefaults: "Restore Defaults",
+		manaUnit: "MANA",
+		wizardDmg: "Wizard Dmg",
+		stoneSiege: "Stone Siege",
+		velocity: "Velocity",
+		cooldown: "Cooldown",
+		leftHandRune: "Left Hand Rune (Key Q)",
+		rightHandRune: "Right Hand Rune (Key E)",
+		deliveryForm: "Delivery Form",
+		arcaneAugment: "Arcane Augment",
+		inscribeGrimoire: "Inscribe Grimoire",
+		offlineBanner: "Offline Mode — Solo Duel & Local Wi-Fi LAN work without internet",
+		installAndroidApp: "Install Android App",
+		installOnIos: "Install on iOS",
+		installOnAndroid: "Install on Android",
+		gotIt: "Got It"
+	},
+	ar: {
+		appTitleUpper: "الملاذ",
+		appTitleLower: "المُحطَّم",
+		subtitle: "قتال سحرة منظور أول · حجارة قابلة للتدمير · شبكة واي فاي محلية بدون إنترنت",
+		enterDuel: "بدء المبارزة",
+		lanArena: "ساحة الواي فاي المحلية",
+		grimoireForge: "مصنع التعاويذ",
+		controls: "التحكم",
+		languageToggle: "English",
+		touchHint: "اسحب في أي مكان للتصويب · اضغط مطولاً على الإلقاء للشحن · خصص الأزرار من التحكم",
+		desktopHint: "WASD حركة · زر الفأرة الأيسر إلقاء · الأيمن/F صد · Shift انتقال · 1–3 تعاويذ · Q/E نسج · Esc إيقاف",
+		muteAudio: "كتم الصوت",
+		unmuteAudio: "تشغيل الصوت",
+		you: "أنت",
+		roundShort: "ج",
+		roundLabel: "الجولة",
+		hpShort: "صحة",
+		mpShort: "طاقة",
+		vitality: "الحيوية",
+		arcaneMana: "الطاقة السحرية",
+		ruinsShattered: "الحجارة المحطمة",
+		roomLabel: "غرفة",
+		rmbParry: "صد (أيمَن)",
+		shiftBlink: "انتقال (Shift)",
+		liveWeave: "نسج مباشر",
+		waitingForFriend: "بانتظار انضمام لاعب على نفس الواي فاي",
+		roomCodeTag: "الغرفة",
+		hostAddressTag: "عنوان المضيف",
+		copyInvite: "نسخ رابط الدعوة",
+		copied: "تم النسخ!",
+		perfectParryBanner: "صد مثالي · تم عكس التعويذة",
+		clickToLock: "انقر على الساحة لقفل التصويب · يمكنك السحب أيضاً",
+		castLabel: "إلقاء",
+		parryLabel: "صد",
+		sanctumPaused: "إيقاف مؤقت",
+		pauseSubtitle: "خصص أزرار اللمس أو حساسية الكاميرا أو اللغة أو أعد صياغة التعاويذ.",
+		resumeDuel: "استئناف المبارزة",
+		customizeControls: "تخصيص التحكم والكاميرا",
+		touchOn: "اللمس: مفعل",
+		touchOff: "اللمس: متوقف",
+		titleShort: "الرئيسية",
+		returnToTitle: "العودة للقائمة",
+		roundComplete: "انتهت الجولة {n}",
+		sanctumClaimed: "انتصار في الجولة",
+		banished: "تم نفيك",
+		stalemate: "تعادل",
+		restoringPillars: "جاري ترميم الأعمدة الحجرية للجولة التالية...",
+		lanMatchComplete: "انتهت مبارزة الواي فاي",
+		duelComplete: "انتهت المبارزة",
+		archmageVictorious: "انتصار الساحر الأعظم",
+		defeated: "هزيمة",
+		perfectParries: "الصد المثالي",
+		stoneShattered: "الحجارة المحطمة",
+		rematch: "إعادة المباراة",
+		touchLayoutTab: "تخطيط اللمس",
+		cameraHudTab: "الكاميرا والواجهة",
+		reset: "إعادة ضبط",
+		save: "حفظ",
+		cancel: "إلغاء",
+		selected: "المحدد:",
+		size: "الحجم",
+		opacity: "الشفافية",
+		presets: "قوالب:",
+		presetDefault: "افتراضي",
+		presetCompact: "مضغوط",
+		presetClaw: "4 أصابع",
+		cameraSensitivity: "حساسية الكاميرا",
+		cameraDeadzone: "المنطقة الميتة",
+		cameraSmoothing: "نعومة الكاميرا",
+		hudSize: "حجم الواجهة",
+		invertY: "عكس المحور الرأسي",
+		languageLabel: "اللغة",
+		editorHint: "اسحب أي زر لتغيير مكانه · اضغط عليه لتغيير الحجم أو الشفافية · يتم الحفظ تلقائياً",
+		pxUnit: "بكسل",
+		lanModalTitle: "ساحة الواي فاي المحلية (LAN)",
+		offlineWifiBadge: "اكتشاف تلقائي عبر UDP · يعمل بدون إنترنت تماماً",
+		localDeviceIp: "عنوان جهازك",
+		scanningWifi: "جاري البحث عن لاعبين على نفس الشبكة (UDP 41234)...",
+		wizardTitle: "اسم الساحر",
+		wizardPlaceholder: "الساحر الأعظم",
+		hostLocalWifi: "استضافة ساحة واي فاي محلية",
+		hostLocalDesc: "يبث عنوان IP والمنفذ عبر UDP ليجدك اللاعبون تلقائياً بدون إنترنت",
+		hostServerRoom: "إنشاء ساحة محلية جديدة",
+		hostServerDesc: "ينشئ غرفة ويبثها عبر الشبكة المحلية",
+		discoveredHostsTitle: "الساحات القريبة على الشبكة (اكتشاف UDP)",
+		refresh: "تحديث",
+		wizardsCount: "{p}/{max} سحرة · الجولة {r}",
+		full: "ممتلئة",
+		joinDuel: "انضمام للمبارزة",
+		noUdpHostsApk: "لم يتم العثور على ساحات قريبة بعد. تأكد من اتصال الهاتفين بنفس شبكة الواي فاي أو نقطة الاتصال، ثم اضغط على استضافة ساحة واي فاي محلية على أحد الهاتفين.",
+		noUdpHostsWeb: "لا توجد غرف مفتوحة حالياً. اضغط إنشاء ساحة جديدة أو اتصل بعنوان IP المضيف بالأسفل.",
+		manualConnectToggle: "اتصال يدوي عبر IP والمنفذ",
+		manualConnectHint: "إذا حظر الراوتر بث UDP، أدخل عنوان IP والمنفذ للمضيف (مثال: 192.168.1.42:38420 أو 192.168.1.42:3000).",
+		serverIpPlaceholder: "192.168.1.42:38420",
+		roomCodePlaceholder: "رمز الغرفة (اختياري)",
+		connectManual: "اتصال مباشر",
+		joinByCode: "الانضمام برمز الغرفة",
+		joinBtn: "انضمام",
+		copyLink: "نسخ الرابط",
+		hostingStartError: "تعذر بدء استضافة الساحة المحلية.",
+		forgeTitle: "مصنع التعاويذ السحرية",
+		loadoutSlots: "فتحات التعاويذ (1–3)",
+		slotLabel: "الفتحة",
+		restoreDefaults: "استعادة الافتراضي",
+		manaUnit: "طاقة",
+		wizardDmg: "ضرر الساحر",
+		stoneSiege: "تدمير الحجارة",
+		velocity: "السرعة",
+		cooldown: "التهدئة",
+		leftHandRune: "رون اليد اليسرى (Q)",
+		rightHandRune: "رون اليد اليمنى (E)",
+		deliveryForm: "شكل الإطلاق",
+		arcaneAugment: "التعزيز السحري",
+		inscribeGrimoire: "حفظ كتاب التعاويذ",
+		offlineBanner: "وضع بدون إنترنت — المبارزة الفردية وساحة الواي فاي المحلية تعملان بدون إنترنت",
+		installAndroidApp: "تثبيت تطبيق أندرويد",
+		installOnIos: "تثبيت على آيفون",
+		installOnAndroid: "تثبيت على أندرويد",
+		gotIt: "حسناً"
+	}
+};
+var CONTROL_LABELS_I18N = {
+	en: {
+		joystick: "Move Joystick",
+		cast: "Cast / Charge",
+		ward: "Parry Ward",
+		blink: "Blink Dash",
+		jump: "Jump",
+		spells: "Spell Slots",
+		weave: "Quick Weave"
+	},
+	ar: {
+		joystick: "عصا الحركة",
+		cast: "إلقاء / شحن",
+		ward: "درع الصد",
+		blink: "انتقال خاطف",
+		jump: "قفز",
+		spells: "التعاويذ",
+		weave: "نسج سريع"
+	}
+};
+var RUNE_LABELS_I18N = {
+	en: {
+		ignis: "Ignis",
+		glacies: "Glacies",
+		fulgur: "Fulgur",
+		terra: "Terra"
+	},
+	ar: {
+		ignis: "النار",
+		glacies: "الجليد",
+		fulgur: "البرق",
+		terra: "الأرض"
+	}
+};
+var SHAPE_I18N = {
+	en: {
+		orb: {
+			label: "Arcane Orb",
+			desc: "Balanced velocity & splash impact."
+		},
+		lance: {
+			label: "Piercing Lance",
+			desc: "Ultra-fast sniper bolt for pinpoint duels."
+		},
+		mortar: {
+			label: "Siege Mortar",
+			desc: "Arcing artillery that shatters stone cover."
+		}
+	},
+	ar: {
+		orb: {
+			label: "كرة سحرية",
+			desc: "سرعة متوازنة وانفجار متوسط."
+		},
+		lance: {
+			label: "رمح خارق",
+			desc: "طلقة فائقة السرعة للتصويب الدقيق."
+		},
+		mortar: {
+			label: "قذيفة حصار",
+			desc: "قذيفة مقوسة تدمر الحجارة والتحصينات."
+		}
+	}
+};
+var AUGMENT_I18N = {
+	en: {
+		overcharge: {
+			label: "Overcharge",
+			desc: "+28% wizard damage & stronger knockback."
+		},
+		swiftcast: {
+			label: "Swiftcast",
+			desc: "-28% cooldown & -18% mana cost."
+		},
+		siege: {
+			label: "Breaker",
+			desc: "+65% damage against stone pillars & walls."
+		}
+	},
+	ar: {
+		overcharge: {
+			label: "شحن فائق",
+			desc: "+28% ضرر للسحرة ودفع أقوى."
+		},
+		swiftcast: {
+			label: "إلقاء سريع",
+			desc: "-28% وقت تهدئة و -18% تكلفة طاقة."
+		},
+		siege: {
+			label: "محطّم الحجارة",
+			desc: "+65% ضرر ضد الأعمدة والجدران الحجرية."
+		}
+	}
+};
+// src/game/lanDiscovery.ts
+var LanArenaNative = registerPlugin("LanArena");
+function supportsNativeOfflineLan() {
+	try {
+		return Capacitor.isNativePlatform() && Capacitor.isPluginAvailable("LanArena");
+	} catch {
+		return false;
+	}
+}
+async function startNativeLanHost(hostName, roomCode) {
+	return LanArenaNative.startHosting({
+		hostName: hostName.trim() || "Archmage",
+		roomCode: roomCode?.trim() || "",
+		port: 38420
+	});
+}
+async function stopNativeLanHost() {
+	if (!supportsNativeOfflineLan()) return;
+	try {
+		await LanArenaNative.stopHosting();
+	} catch {}
+}
+async function startNativeUdpDiscovery(onUpdate) {
+	const handle = await LanArenaNative.addListener("hostsUpdated", onUpdate);
+	return {
+		snapshot: await LanArenaNative.startDiscovery(),
+		stop: async () => {
+			try {
+				await handle.remove();
+			} catch {}
+			try {
+				await LanArenaNative.stopDiscovery();
+			} catch {}
+		}
+	};
+}
+async function refreshNativeUdpDiscovery() {
+	return LanArenaNative.getDiscoveredHosts();
+}
 // node_modules/lucide-react/dist/esm/shared/src/utils.js
 /**
 * @license lucide-react v0.546.0 - ISC
@@ -52776,6 +53149,26 @@ var Check = createLucideIcon("check", [["path", {
 * This source code is licensed under the ISC license.
 * See the LICENSE file in the root directory of this source tree.
 */
+var ChevronDown = createLucideIcon("chevron-down", [["path", {
+	d: "m6 9 6 6 6-6",
+	key: "qrunsl"
+}]]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
+var ChevronUp = createLucideIcon("chevron-up", [["path", {
+	d: "m18 15-6-6-6 6",
+	key: "153udz"
+}]]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
 var Copy = createLucideIcon("copy", [["rect", {
 	width: "14",
 	height: "14",
@@ -52870,6 +53263,38 @@ var House = createLucideIcon("house", [["path", {
 * This source code is licensed under the ISC license.
 * See the LICENSE file in the root directory of this source tree.
 */
+var Languages = createLucideIcon("languages", [
+	["path", {
+		d: "m5 8 6 6",
+		key: "1wu5hv"
+	}],
+	["path", {
+		d: "m4 14 6-6 2-3",
+		key: "1k1g8d"
+	}],
+	["path", {
+		d: "M2 5h12",
+		key: "or177f"
+	}],
+	["path", {
+		d: "M7 2h1",
+		key: "1t2jsx"
+	}],
+	["path", {
+		d: "m22 22-5-10-5 10",
+		key: "don7ne"
+	}],
+	["path", {
+		d: "M14 18h6",
+		key: "1m8k6r"
+	}]
+]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
 var Move = createLucideIcon("move", [
 	["path", {
 		d: "M12 2v20",
@@ -52917,6 +53342,36 @@ var Pause = createLucideIcon("pause", [["rect", {
 	rx: "1",
 	key: "1wsw3u"
 }]]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
+var Radio = createLucideIcon("radio", [
+	["path", {
+		d: "M16.247 7.761a6 6 0 0 1 0 8.478",
+		key: "1fwjs5"
+	}],
+	["path", {
+		d: "M19.075 4.933a10 10 0 0 1 0 14.134",
+		key: "ehdyv1"
+	}],
+	["path", {
+		d: "M4.925 19.067a10 10 0 0 1 0-14.134",
+		key: "1q22gi"
+	}],
+	["path", {
+		d: "M7.753 16.239a6 6 0 0 1 0-8.478",
+		key: "r2q7qm"
+	}],
+	["circle", {
+		cx: "12",
+		cy: "12",
+		r: "2",
+		key: "1c9p78"
+	}]
+]);
 /**
 * @license lucide-react v0.546.0 - ISC
 *
@@ -53404,7 +53859,9 @@ var RuneIcon = ({ rune, size = 18, className = "" }) => {
 	});
 };
 // src/components/AndroidTouchOverlay.tsx
-var AndroidTouchOverlay = ({ hud, grimoire, settings, editMode = false, selectedControl = "cast", onSelectControl, onMoveControl, onMove, onLook, onCastStart, onCastRelease, onWard, onBlink, onJump, onSelectSlot, onCycleWeave }) => {
+var AndroidTouchOverlay = ({ hud, grimoire, settings, lang, editMode = false, selectedControl = "cast", onSelectControl, onMoveControl, onMove, onLook, onCastStart, onCastRelease, onWard, onBlink, onJump, onSelectSlot, onCycleWeave }) => {
+	const t = STRINGS[lang];
+	const controlLabels = CONTROL_LABELS_I18N[lang];
 	const lookSurfaceRef = (0, import_react.useRef)(null);
 	const joyBaseRef = (0, import_react.useRef)(null);
 	const joyKnobRef = (0, import_react.useRef)(null);
@@ -53414,22 +53871,34 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, editMode = false, selected
 		y: 0
 	});
 	const lookPointerId = (0, import_react.useRef)(null);
+	const lookOrigin = (0, import_react.useRef)({
+		x: 0,
+		y: 0
+	});
 	const lookLast = (0, import_react.useRef)({
 		x: 0,
 		y: 0
 	});
+	const lookEngaged = (0, import_react.useRef)(false);
 	const castPointerId = (0, import_react.useRef)(null);
+	const castOrigin = (0, import_react.useRef)({
+		x: 0,
+		y: 0
+	});
 	const castLast = (0, import_react.useRef)({
 		x: 0,
 		y: 0
 	});
+	const castEngaged = (0, import_react.useRef)(false);
 	const dragControlRef = (0, import_react.useRef)(null);
 	const onLookRef = (0, import_react.useRef)(onLook);
 	const onMoveRef = (0, import_react.useRef)(onMove);
 	const editModeRef = (0, import_react.useRef)(editMode);
+	const deadzoneRef = (0, import_react.useRef)(settings.lookDeadzone);
 	onLookRef.current = onLook;
 	onMoveRef.current = onMove;
 	editModeRef.current = editMode;
+	deadzoneRef.current = settings.lookDeadzone;
 	(0, import_react.useEffect)(() => {
 		const el = lookSurfaceRef.current;
 		if (!el) return;
@@ -53438,20 +53907,35 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, editMode = false, selected
 			if (lookPointerId.current !== null) return;
 			el.setPointerCapture(e.pointerId);
 			lookPointerId.current = e.pointerId;
+			lookOrigin.current = {
+				x: e.clientX,
+				y: e.clientY
+			};
 			lookLast.current = {
 				x: e.clientX,
 				y: e.clientY
 			};
+			lookEngaged.current = deadzoneRef.current <= 0;
 		};
 		const handleMove = (e) => {
 			if (editModeRef.current) return;
 			if (lookPointerId.current !== e.pointerId) return;
 			const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [e];
 			const list = events.length > 0 ? events : [e];
+			const dz = deadzoneRef.current;
 			let totalDx = 0;
 			let totalDy = 0;
 			for (let i = 0; i < list.length; i++) {
 				const pt = list[i];
+				if (!lookEngaged.current) {
+					if (Math.hypot(pt.clientX - lookOrigin.current.x, pt.clientY - lookOrigin.current.y) < dz) continue;
+					lookEngaged.current = true;
+					lookLast.current = {
+						x: pt.clientX,
+						y: pt.clientY
+					};
+					continue;
+				}
 				totalDx += pt.clientX - lookLast.current.x;
 				totalDy += pt.clientY - lookLast.current.y;
 				lookLast.current.x = pt.clientX;
@@ -53462,6 +53946,7 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, editMode = false, selected
 		const handleUp = (e) => {
 			if (lookPointerId.current !== e.pointerId) return;
 			lookPointerId.current = null;
+			lookEngaged.current = false;
 		};
 		el.addEventListener("pointerdown", handleDown);
 		el.addEventListener("pointermove", handleMove);
@@ -53529,6 +54014,8 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, editMode = false, selected
 			joyPointerId.current = null;
 			lookPointerId.current = null;
 			castPointerId.current = null;
+			lookEngaged.current = false;
+			castEngaged.current = false;
 			onMove(0, 0);
 			if (joyKnobRef.current) joyKnobRef.current.style.transform = "translate3d(0px, 0px, 0)";
 		}
@@ -53576,11 +54063,13 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, editMode = false, selected
 	const renderEditTag = (id) => {
 		if (!editMode) return null;
 		return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			dir: lang === "ar" ? "rtl" : "ltr",
 			className: `pointer-events-none absolute -top-5 left-1/2 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[9px] font-bold tracking-wider uppercase ${selectedControl === id ? "bg-[#e4b464] text-[#140f1e]" : "bg-[#141020]/90 text-[#e7dccb]"}`,
-			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Move, { size: 9 }), CONTROL_LABELS[id]]
+			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Move, { size: 9 }), controlLabels[id]]
 		});
 	};
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		dir: "ltr",
 		className: `pointer-events-none fixed inset-0 select-none ${editMode ? "z-40" : "z-20"}`,
 		children: [
 			!editMode && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
@@ -53611,10 +54100,15 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, editMode = false, selected
 					e.stopPropagation();
 					e.currentTarget.setPointerCapture(e.pointerId);
 					castPointerId.current = e.pointerId;
+					castOrigin.current = {
+						x: e.clientX,
+						y: e.clientY
+					};
 					castLast.current = {
 						x: e.clientX,
 						y: e.clientY
 					};
+					castEngaged.current = settings.lookDeadzone <= 0;
 					onCastStart();
 				},
 				onPointerMove: (e) => {
@@ -53626,13 +54120,24 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, editMode = false, selected
 					const native = e.nativeEvent;
 					const coalesced = typeof native.getCoalescedEvents === "function" ? native.getCoalescedEvents() : [native];
 					const list = coalesced.length > 0 ? coalesced : [native];
+					const dz = Math.max(settings.lookDeadzone, 3);
 					let dx = 0;
 					let dy = 0;
 					for (let i = 0; i < list.length; i++) {
-						dx += list[i].clientX - castLast.current.x;
-						dy += list[i].clientY - castLast.current.y;
-						castLast.current.x = list[i].clientX;
-						castLast.current.y = list[i].clientY;
+						const pt = list[i];
+						if (!castEngaged.current) {
+							if (Math.hypot(pt.clientX - castOrigin.current.x, pt.clientY - castOrigin.current.y) < dz) continue;
+							castEngaged.current = true;
+							castLast.current = {
+								x: pt.clientX,
+								y: pt.clientY
+							};
+							continue;
+						}
+						dx += pt.clientX - castLast.current.x;
+						dy += pt.clientY - castLast.current.y;
+						castLast.current.x = pt.clientX;
+						castLast.current.y = pt.clientY;
 					}
 					if (dx !== 0 || dy !== 0) onLook(dx, dy);
 				},
@@ -53644,6 +54149,7 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, editMode = false, selected
 					if (castPointerId.current !== e.pointerId) return;
 					e.stopPropagation();
 					castPointerId.current = null;
+					castEngaged.current = false;
 					onCastRelease();
 				},
 				onPointerCancel: (e) => {
@@ -53653,16 +54159,17 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, editMode = false, selected
 					}
 					if (castPointerId.current !== e.pointerId) return;
 					castPointerId.current = null;
+					castEngaged.current = false;
 					onCastRelease();
 				},
 				className: `pointer-events-auto fixed flex h-[74px] w-[74px] touch-none flex-col items-center justify-center rounded-full border-2 border-[#f5c778] bg-[#b8471c]/90 text-white shadow-[0_4px_18px_rgba(184,71,28,0.5)] ${editRingClass("cast")}`,
-				"aria-label": "Cast Spell",
+				"aria-label": controlLabels.cast,
 				children: [
 					renderEditTag("cast"),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Flame, { size: 23 }),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 						className: "font-display mt-0.5 text-[9px] font-bold tracking-wider uppercase",
-						children: "CAST"
+						children: t.castLabel
 					})
 				]
 			}),
@@ -53681,13 +54188,13 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, editMode = false, selected
 				onPointerUp: (e) => endEditDrag("ward", e),
 				onPointerCancel: (e) => endEditDrag("ward", e),
 				className: `pointer-events-auto fixed flex h-[60px] w-[60px] touch-none flex-col items-center justify-center rounded-full border-2 text-[9px] font-bold uppercase ${hud.wardActive ? "border-[#facc15] bg-[#3f3112]/90 text-[#fef08a]" : hud.wardCooldown > 0 ? "border-white/20 bg-[#141020]/70 text-[#8c7f72]" : "border-[#38bdf8] bg-[#10253a]/90 text-[#bae6fd]"} ${editRingClass("ward")}`,
-				"aria-label": "Parry Ward",
+				"aria-label": controlLabels.ward,
 				children: [
 					renderEditTag("ward"),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Shield, { size: 18 }),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 						className: "font-mono-num mt-0.5",
-						children: hud.wardCooldown > 0 ? hud.wardCooldown.toFixed(1) : "PARRY"
+						children: hud.wardCooldown > 0 ? hud.wardCooldown.toFixed(1) : t.parryLabel
 					})
 				]
 			}),
@@ -53706,7 +54213,7 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, editMode = false, selected
 				onPointerUp: (e) => endEditDrag("blink", e),
 				onPointerCancel: (e) => endEditDrag("blink", e),
 				className: `pointer-events-auto fixed flex h-[54px] w-[54px] touch-none flex-col items-center justify-center rounded-full border text-[9px] font-bold ${hud.blinkCooldown > 0 ? "border-white/20 bg-[#141020]/70 text-[#8c7f72]" : "border-[#c084fc] bg-[#25163a]/90 text-[#e9d5ff]"} ${editRingClass("blink")}`,
-				"aria-label": "Blink Dash",
+				"aria-label": controlLabels.blink,
 				children: [
 					renderEditTag("blink"),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wind, { size: 17 }),
@@ -53731,7 +54238,7 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, editMode = false, selected
 				onPointerUp: (e) => endEditDrag("jump", e),
 				onPointerCancel: (e) => endEditDrag("jump", e),
 				className: `pointer-events-auto fixed flex h-[52px] w-[52px] touch-none items-center justify-center rounded-full border border-[#d4a459]/55 bg-[#161124]/85 text-[#f3e3c6] ${editRingClass("jump")}`,
-				"aria-label": "Jump",
+				"aria-label": controlLabels.jump,
 				children: [renderEditTag("jump"), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowUp, { size: 19 })]
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -53819,7 +54326,9 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, editMode = false, selected
 	});
 };
 // src/components/GameHud.tsx
-var GameHud = ({ hud, grimoire, controlsSettings, layoutEditorOpen, muted, touchEnabled, onToggleMute, onToggleTouch, onOpenLayoutEditor, onPause, onResume, onRematch, onReturnTitle, onOpenForge, onSelectSlot, onCycleWeave, onTouchMove, onTouchLook, onCastStart, onCastRelease, onWard, onBlink, onJump }) => {
+var GameHud = ({ hud, grimoire, controlsSettings, lang, localHostAddress = null, layoutEditorOpen, muted, touchEnabled, onToggleLanguage, onToggleMute, onToggleTouch, onOpenLayoutEditor, onPause, onResume, onRematch, onReturnTitle, onOpenForge, onSelectSlot, onCycleWeave, onTouchMove, onTouchLook, onCastStart, onCastRelease, onWard, onBlink, onJump }) => {
+	const t = STRINGS[lang];
+	const runeLabels = RUNE_LABELS_I18N[lang];
 	const activeSpell = computeSpell(grimoire[hud.activeSlot]);
 	const [copiedInvite, setCopiedInvite] = (0, import_react.useState)(false);
 	const hpPct = Math.max(0, Math.min(100, hud.hp / hud.maxHp * 100));
@@ -53827,9 +54336,9 @@ var GameHud = ({ hud, grimoire, controlsSettings, layoutEditorOpen, muted, touch
 	const hudScale = controlsSettings.hudScale;
 	const handleCopyInvite = () => {
 		if (!hud.roomCode) return;
-		const url = `${window.location.origin}/?room=${hud.roomCode}`;
+		const text = localHostAddress ? `${localHostAddress} (${hud.roomCode})` : `${window.location.origin}/?room=${hud.roomCode}`;
 		try {
-			navigator.clipboard.writeText(url);
+			navigator.clipboard.writeText(text);
 			setCopiedInvite(true);
 			window.setTimeout(() => setCopiedInvite(false), 1800);
 		} catch {}
@@ -53857,6 +54366,7 @@ var GameHud = ({ hud, grimoire, controlsSettings, layoutEditorOpen, muted, touch
 				hud,
 				grimoire,
 				settings: controlsSettings,
+				lang,
 				onMove: onTouchMove,
 				onLook: onTouchLook,
 				onCastStart,
@@ -53868,6 +54378,7 @@ var GameHud = ({ hud, grimoire, controlsSettings, layoutEditorOpen, muted, touch
 				onCycleWeave
 			}),
 			!layoutEditorOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				dir: "ltr",
 				className: "relative z-30 flex items-start justify-between p-2.5 sm:p-4",
 				children: [
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
@@ -53883,8 +54394,8 @@ var GameHud = ({ hud, grimoire, controlsSettings, layoutEditorOpen, muted, touch
 									className: "flex items-center gap-1.5",
 									children: [
 										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: "w-5 text-[9px] font-bold tracking-wider text-[#f3c6cc] uppercase",
-											children: "HP"
+											className: "w-7 text-[9px] font-bold tracking-wider text-[#f3c6cc] uppercase",
+											children: t.hpShort
 										}),
 										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 											className: "h-2 flex-1 overflow-hidden rounded-sm bg-[#291724]",
@@ -53903,8 +54414,8 @@ var GameHud = ({ hud, grimoire, controlsSettings, layoutEditorOpen, muted, touch
 									className: "flex items-center gap-1.5",
 									children: [
 										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: "w-5 text-[9px] font-bold tracking-wider text-[#bae6fd] uppercase",
-											children: "MP"
+											className: "w-7 text-[9px] font-bold tracking-wider text-[#bae6fd] uppercase",
+											children: t.mpShort
 										}),
 										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 											className: "h-1.5 flex-1 overflow-hidden rounded-sm bg-[#102336]",
@@ -53942,7 +54453,11 @@ var GameHud = ({ hud, grimoire, controlsSettings, layoutEditorOpen, muted, touch
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 									className: "font-mono-num font-bold tracking-widest",
-									children: ["ROOM ", hud.roomCode]
+									children: [
+										t.roomLabel,
+										" ",
+										hud.roomCode
+									]
 								}),
 								hud.pingMs > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 									className: "font-mono-num text-[10px] text-[#7dd3fc]/80",
@@ -53951,9 +54466,9 @@ var GameHud = ({ hud, grimoire, controlsSettings, layoutEditorOpen, muted, touch
 							]
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "rounded border border-[#d4a459]/30 bg-[#120e1c]/82 px-2.5 py-1 text-[11px] text-[#cfc1ae]",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 								className: "text-[#a89886]",
-								children: "RUINS SHATTERED "
+								children: [t.ruinsShattered, " "]
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 								className: "font-mono-num font-bold text-[#f0c77c]",
 								children: [
@@ -53975,7 +54490,7 @@ var GameHud = ({ hud, grimoire, controlsSettings, layoutEditorOpen, muted, touch
 								className: "flex items-center gap-1.5",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 									className: "font-display text-[11px] font-bold tracking-wider text-[#f7e7c8] uppercase",
-									children: "YOU"
+									children: t.you
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 									className: `font-mono-num font-bold text-[#f5c778] ${touchEnabled ? "text-sm" : "text-lg"}`,
 									children: hud.playerRounds
@@ -53984,8 +54499,8 @@ var GameHud = ({ hud, grimoire, controlsSettings, layoutEditorOpen, muted, touch
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 								className: `flex flex-col items-center border-x border-[#d4a459]/25 ${touchEnabled ? "px-2" : "px-3"}`,
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-									className: "text-[8px] font-semibold tracking-[0.16em] text-[#b4a490] uppercase",
-									children: ["R", hud.roundNumber]
+									className: "text-[8px] font-semibold tracking-[0.14em] text-[#b4a490] uppercase",
+									children: [t.roundShort, hud.roundNumber]
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 									className: "font-mono-num text-[11px] font-bold text-white",
 									children: hud.mode === "solo" ? formatTimer(hud.roundTimer) : `BO${hud.roundsToWin * 2 - 1}`
@@ -54013,31 +54528,31 @@ var GameHud = ({ hud, grimoire, controlsSettings, layoutEditorOpen, muted, touch
 							!touchEnabled && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 								type: "button",
 								onClick: onToggleTouch,
-								title: "Show Touch Controls",
+								title: t.touchOn,
 								className: "flex h-9 w-9 items-center justify-center rounded border border-[#d4a459]/30 bg-[#120e1c]/82 text-[#cbbca8] transition-colors hover:text-white",
-								"aria-label": "Enable touch controls",
+								"aria-label": t.touchOn,
 								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Smartphone, { size: 16 })
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 								type: "button",
 								onClick: onOpenLayoutEditor,
-								title: "Customize Controls & Camera",
+								title: t.customizeControls,
 								className: `flex items-center justify-center rounded border border-[#d4a459]/35 bg-[#120e1c]/82 text-[#e4c99b] transition-colors hover:border-[#f0c77c] hover:text-white ${touchEnabled ? "h-8 w-8" : "h-9 w-9"}`,
-								"aria-label": "Customize controls and camera",
+								"aria-label": t.customizeControls,
 								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SlidersVertical, { size: touchEnabled ? 15 : 16 })
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 								type: "button",
 								onClick: onToggleMute,
 								className: `flex items-center justify-center rounded border border-[#d4a459]/30 bg-[#120e1c]/82 text-[#cbbca8] hover:text-white ${touchEnabled ? "h-8 w-8" : "h-9 w-9"}`,
-								"aria-label": muted ? "Unmute audio" : "Mute audio",
+								"aria-label": muted ? t.unmuteAudio : t.muteAudio,
 								children: muted ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(VolumeX, { size: touchEnabled ? 15 : 16 }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Volume2, { size: touchEnabled ? 15 : 16 })
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 								type: "button",
 								onClick: onPause,
 								className: `flex items-center justify-center rounded border border-[#d4a459]/30 bg-[#120e1c]/82 text-[#cbbca8] hover:text-white ${touchEnabled ? "h-8 w-8" : "h-9 w-9"}`,
-								"aria-label": "Pause duel",
+								"aria-label": t.sanctumPaused,
 								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pause, { size: touchEnabled ? 15 : 16 })
 							})
 						]
@@ -54046,19 +54561,24 @@ var GameHud = ({ hud, grimoire, controlsSettings, layoutEditorOpen, muted, touch
 			}),
 			!layoutEditorOpen && hud.mode === "lan" && !hud.rivalConnected && hud.phase === "playing" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: "pointer-events-auto relative z-30 mx-auto mt-1 flex w-fit flex-wrap items-center justify-center gap-2 rounded border border-[#38bdf8]/45 bg-[#0f1a2a]/92 px-3.5 py-1.5 text-center text-xs text-[#bae6fd]",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
-					"Waiting for friend in Room",
-					" ",
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
-						className: "font-mono-num tracking-widest text-white",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.waitingForFriend }),
+					localHostAddress && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+						className: "font-mono-num rounded bg-[#152a42] px-2 py-0.5 text-[11px] font-bold text-white",
+						dir: "ltr",
+						children: localHostAddress
+					}),
+					hud.roomCode && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+						className: "font-mono-num rounded bg-[#272042] px-2 py-0.5 text-[11px] font-bold tracking-widest text-[#f5c778]",
 						children: hud.roomCode
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+						type: "button",
+						onClick: handleCopyInvite,
+						className: "flex items-center gap-1 rounded border border-[#38bdf8]/55 bg-[#16304c] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#1e4268]",
+						children: [copiedInvite ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { size: 12 }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Copy, { size: 12 }), copiedInvite ? t.copied : t.copyInvite]
 					})
-				] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-					type: "button",
-					onClick: handleCopyInvite,
-					className: "flex items-center gap-1 rounded border border-[#38bdf8]/55 bg-[#16304c] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#1e4268]",
-					children: [copiedInvite ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { size: 12 }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Copy, { size: 12 }), copiedInvite ? "Copied!" : "Copy Invite Link"]
-				})]
+				]
 			}),
 			!layoutEditorOpen && hud.feed.length > 0 && hud.phase === "playing" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 				className: `pointer-events-none fixed right-3 z-25 flex flex-col items-end gap-1 ${touchEnabled ? "top-12" : "top-16 right-4"}`,
@@ -54137,16 +54657,17 @@ var GameHud = ({ hud, grimoire, controlsSettings, layoutEditorOpen, muted, touch
 						]
 					}),
 					hud.parryBannerTimer > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-						className: "relative left-1/2 mt-2 w-max -translate-x-1/2 rounded border border-[#facc15] bg-[#2a2008]/92 px-3 py-1 font-display text-xs font-bold tracking-[0.2em] text-[#fef08a] uppercase",
-						children: "PERFECT PARRY · DEFLECTED"
+						className: "relative left-1/2 mt-2 w-max -translate-x-1/2 rounded border border-[#facc15] bg-[#2a2008]/92 px-3 py-1 font-display text-xs font-bold tracking-[0.18em] text-[#fef08a] uppercase",
+						children: t.perfectParryBanner
 					}),
 					!hud.pointerLocked && !touchEnabled && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-						className: "relative left-1/2 mt-8 w-max -translate-x-1/2 rounded border border-[#d4a459]/30 bg-[#120e1c]/82 px-2.5 py-1 text-[10px] tracking-[0.14em] text-[#d6c2a6] uppercase",
-						children: "Click arena to lock aim · Drag also supported"
+						className: "relative left-1/2 mt-8 w-max -translate-x-1/2 rounded border border-[#d4a459]/30 bg-[#120e1c]/82 px-2.5 py-1 text-[10px] tracking-[0.12em] text-[#d6c2a6] uppercase",
+						children: t.clickToLock
 					})
 				]
 			}),
 			!layoutEditorOpen && !touchEnabled && hud.phase === "playing" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				dir: "ltr",
 				className: "fixed right-0 bottom-0 left-0 z-30 flex flex-wrap items-end justify-between gap-3 p-3 sm:p-4",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					style: {
@@ -54161,7 +54682,7 @@ var GameHud = ({ hud, grimoire, controlsSettings, layoutEditorOpen, muted, touch
 								className: "mb-0.5 flex items-center justify-between text-[10px] font-semibold tracking-wider uppercase",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 									className: "text-[#f3c6cc]",
-									children: "Vitality"
+									children: t.vitality
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 									className: "font-mono-num text-white",
 									children: [
@@ -54184,7 +54705,7 @@ var GameHud = ({ hud, grimoire, controlsSettings, layoutEditorOpen, muted, touch
 								className: "mb-0.5 flex items-center justify-between text-[10px] font-semibold tracking-wider uppercase",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 									className: "text-[#bae6fd]",
-									children: "Arcane Mana"
+									children: t.arcaneMana
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 									className: "font-mono-num text-[#7dd3fc]",
 									children: [
@@ -54207,7 +54728,7 @@ var GameHud = ({ hud, grimoire, controlsSettings, layoutEditorOpen, muted, touch
 								className: `flex items-center gap-1.5 rounded border px-2 py-1 text-[10px] font-bold uppercase ${hud.wardActive ? "border-[#facc15] bg-[#36290a] text-[#fef08a]" : hud.wardCooldown > 0 ? "border-white/10 bg-[#1a1526] text-[#7f7367]" : "border-[#38bdf8]/50 bg-[#0f2236] text-[#bae6fd]"}`,
 								children: [
 									/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Shield, { size: 12 }),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "RMB Parry" }),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.rmbParry }),
 									hud.wardCooldown > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 										className: "font-mono-num",
 										children: [hud.wardCooldown.toFixed(1), "s"]
@@ -54217,7 +54738,7 @@ var GameHud = ({ hud, grimoire, controlsSettings, layoutEditorOpen, muted, touch
 								className: `flex items-center gap-1.5 rounded border px-2 py-1 text-[10px] font-bold uppercase ${hud.blinkCooldown > 0 ? "border-white/10 bg-[#1a1526] text-[#7f7367]" : "border-[#c084fc]/50 bg-[#231538] text-[#e9d5ff]"}`,
 								children: [
 									/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wind, { size: 12 }),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Shift Blink" }),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.shiftBlink }),
 									hud.blinkCooldown > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 										className: "font-mono-num",
 										children: [hud.blinkCooldown.toFixed(1), "s"]
@@ -54235,8 +54756,8 @@ var GameHud = ({ hud, grimoire, controlsSettings, layoutEditorOpen, muted, touch
 					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "hidden flex-col gap-1 rounded border border-[#d4a459]/30 bg-[#120e1c]/88 p-2 md:flex",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-							className: "text-[9px] font-semibold tracking-[0.14em] text-[#b4a490] uppercase",
-							children: "Live Weave"
+							className: "text-[9px] font-semibold tracking-[0.12em] text-[#b4a490] uppercase",
+							children: t.liveWeave
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "flex items-center gap-1.5",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
@@ -54298,7 +54819,7 @@ var GameHud = ({ hud, grimoire, controlsSettings, layoutEditorOpen, muted, touch
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 									className: "flex items-center justify-between text-[9px] text-[#afa08e]",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: RUNE_META[rec.runeA].label }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: runeLabels[rec.runeA] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 										className: "font-mono-num text-[#7dd3fc]",
 										children: [sp.manaCost, " MP"]
 									})]
@@ -54318,12 +54839,12 @@ var GameHud = ({ hud, grimoire, controlsSettings, layoutEditorOpen, muted, touch
 					className: "w-full max-w-sm rounded-lg border border-[#d4a459]/45 bg-[#141020] p-6 text-center shadow-2xl",
 					children: [
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-							className: "font-display text-2xl font-bold tracking-[0.18em] text-[#f7e7c8] uppercase",
-							children: "Sanctum Paused"
+							className: "font-display text-2xl font-bold tracking-[0.14em] text-[#f7e7c8] uppercase",
+							children: t.sanctumPaused
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 							className: "mt-1 text-xs text-[#b4a490]",
-							children: "Adjust touch layout, camera sensitivity, or reforge spells."
+							children: t.pauseSubtitle
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "mt-5 flex flex-col gap-2.5",
@@ -54331,40 +54852,52 @@ var GameHud = ({ hud, grimoire, controlsSettings, layoutEditorOpen, muted, touch
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 									type: "button",
 									onClick: onResume,
-									className: "rounded border border-[#f5c778] bg-[#b8471c] py-3 font-display text-xs font-bold tracking-[0.16em] text-white uppercase hover:bg-[#cf5323]",
-									children: "Resume Duel"
+									className: "rounded border border-[#f5c778] bg-[#b8471c] py-3 font-display text-xs font-bold tracking-[0.14em] text-white uppercase hover:bg-[#cf5323]",
+									children: t.resumeDuel
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 									type: "button",
 									onClick: onOpenLayoutEditor,
-									className: "flex items-center justify-center gap-2 rounded border border-[#38bdf8]/45 bg-[#102235] py-2.5 font-display text-xs font-bold tracking-[0.14em] text-[#d6f0ff] uppercase hover:border-[#38bdf8]",
+									className: "flex items-center justify-center gap-2 rounded border border-[#38bdf8]/45 bg-[#102235] py-2.5 font-display text-xs font-bold tracking-[0.12em] text-[#d6f0ff] uppercase hover:border-[#38bdf8]",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(SlidersVertical, {
 										size: 15,
 										className: "text-[#38bdf8]"
-									}), "Customize Controls & Camera"]
+									}), t.customizeControls]
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 									type: "button",
 									onClick: onOpenForge,
-									className: "flex items-center justify-center gap-2 rounded border border-[#d4a459]/45 bg-[#1f1733] py-2.5 font-display text-xs font-bold tracking-[0.14em] text-[#f3e3c6] uppercase hover:border-[#f0c77c]",
+									className: "flex items-center justify-center gap-2 rounded border border-[#d4a459]/45 bg-[#1f1733] py-2.5 font-display text-xs font-bold tracking-[0.12em] text-[#f3e3c6] uppercase hover:border-[#f0c77c]",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, {
 										size: 15,
 										className: "text-[#eab308]"
-									}), "Grimoire Forge"]
+									}), t.grimoireForge]
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "grid grid-cols-2 gap-2",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-										type: "button",
-										onClick: onToggleTouch,
-										className: "flex items-center justify-center gap-1.5 rounded border border-white/15 bg-[#181326] py-2 text-[11px] font-semibold tracking-wider text-[#cfc1ae] uppercase hover:text-white",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Smartphone, { size: 13 }), touchEnabled ? "Touch: On" : "Touch: Off"]
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-										type: "button",
-										onClick: onReturnTitle,
-										className: "flex items-center justify-center gap-1.5 rounded border border-white/15 bg-[#181326] py-2 text-[11px] font-semibold tracking-wider text-[#cfc1ae] uppercase hover:text-white",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(House, { size: 13 }), "Title"]
-									})]
+									className: "grid grid-cols-3 gap-2",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+											type: "button",
+											onClick: onToggleTouch,
+											className: "flex items-center justify-center gap-1 rounded border border-white/15 bg-[#181326] py-2 text-[10px] font-semibold tracking-wider text-[#cfc1ae] uppercase hover:text-white",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Smartphone, { size: 12 }), touchEnabled ? t.touchOn : t.touchOff]
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+											type: "button",
+											onClick: onToggleLanguage,
+											className: "flex items-center justify-center gap-1 rounded border border-white/15 bg-[#181326] py-2 text-[10px] font-bold text-[#f3e3c6] hover:text-white",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Languages, {
+												size: 12,
+												className: "text-[#38bdf8]"
+											}), t.languageToggle]
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+											type: "button",
+											onClick: onReturnTitle,
+											className: "flex items-center justify-center gap-1 rounded border border-white/15 bg-[#181326] py-2 text-[10px] font-semibold tracking-wider text-[#cfc1ae] uppercase hover:text-white",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(House, { size: 12 }), t.titleShort]
+										})
+									]
 								})
 							]
 						})
@@ -54376,22 +54909,19 @@ var GameHud = ({ hud, grimoire, controlsSettings, layoutEditorOpen, muted, touch
 				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "rounded-lg border border-[#e4b464] bg-[#141020]/95 px-10 py-6 text-center shadow-2xl",
 					children: [
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "text-xs font-semibold tracking-[0.22em] text-[#b4a490] uppercase",
-							children: [
-								"Round ",
-								hud.roundNumber,
-								" Complete"
-							]
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "text-xs font-semibold tracking-[0.18em] text-[#b4a490] uppercase",
+							children: t.roundComplete.replace("{n}", String(hud.roundNumber))
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-							className: `mt-1 font-display text-3xl font-bold tracking-[0.16em] uppercase ${hud.roundWinner === "player" ? "text-[#f5c778]" : "text-[#fb7185]"}`,
-							children: hud.roundWinner === "player" ? "Sanctum Claimed" : hud.roundWinner === "rival" ? "Banished" : "Stalemate"
+							className: `mt-1 font-display text-3xl font-bold tracking-[0.12em] uppercase ${hud.roundWinner === "player" ? "text-[#f5c778]" : "text-[#fb7185]"}`,
+							children: hud.roundWinner === "player" ? t.sanctumClaimed : hud.roundWinner === "rival" ? t.banished : t.stalemate
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "font-mono-num mt-2 text-sm text-[#dfd2c0]",
 							children: [
-								"YOU ",
+								t.you,
+								" ",
 								hud.playerRounds,
 								" — ",
 								hud.rivalRounds,
@@ -54401,7 +54931,7 @@ var GameHud = ({ hud, grimoire, controlsSettings, layoutEditorOpen, muted, touch
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 							className: "mt-2 text-[11px] text-[#a59684]",
-							children: "Restoring shattered stone pillars for next round..."
+							children: t.restoringPillars
 						})
 					]
 				})
@@ -54412,12 +54942,12 @@ var GameHud = ({ hud, grimoire, controlsSettings, layoutEditorOpen, muted, touch
 					className: "w-full max-w-md rounded-lg border border-[#e4b464]/65 bg-[#141020] p-7 text-center shadow-2xl",
 					children: [
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-							className: "text-xs font-semibold tracking-[0.24em] text-[#b4a490] uppercase",
-							children: hud.mode === "lan" ? "LAN PvP Match Complete" : "Duel Complete"
+							className: "text-xs font-semibold tracking-[0.2em] text-[#b4a490] uppercase",
+							children: hud.mode === "lan" ? t.lanMatchComplete : t.duelComplete
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-							className: `mt-2 font-display text-3xl font-extrabold tracking-[0.16em] uppercase ${hud.matchWinner === "player" ? "text-[#f7cf86]" : "text-[#fb7185]"}`,
-							children: hud.matchWinner === "player" ? "Archmage Victorious" : "Defeated"
+							className: `mt-2 font-display text-3xl font-extrabold tracking-[0.12em] uppercase ${hud.matchWinner === "player" ? "text-[#f7cf86]" : "text-[#fb7185]"}`,
+							children: hud.matchWinner === "player" ? t.archmageVictorious : t.defeated
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "font-mono-num mt-3 text-lg font-bold text-white",
@@ -54428,12 +54958,12 @@ var GameHud = ({ hud, grimoire, controlsSettings, layoutEditorOpen, muted, touch
 							]
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "mt-5 grid grid-cols-2 gap-2.5 text-left",
+							className: "mt-5 grid grid-cols-2 gap-2.5 text-start",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 								className: "rounded border border-white/10 bg-[#1c162b] px-3 py-2.5",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 									className: "text-[10px] tracking-wider text-[#b4a490] uppercase",
-									children: "Perfect Parries"
+									children: t.perfectParries
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 									className: "font-mono-num mt-0.5 text-lg font-bold text-[#facc15]",
 									children: hud.parryCount
@@ -54442,7 +54972,7 @@ var GameHud = ({ hud, grimoire, controlsSettings, layoutEditorOpen, muted, touch
 								className: "rounded border border-white/10 bg-[#1c162b] px-3 py-2.5",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 									className: "text-[10px] tracking-wider text-[#b4a490] uppercase",
-									children: "Stone Shattered"
+									children: t.stoneShattered
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 									className: "font-mono-num mt-0.5 text-lg font-bold text-[#ff8652]",
 									children: hud.blocksDestroyed
@@ -54454,13 +54984,13 @@ var GameHud = ({ hud, grimoire, controlsSettings, layoutEditorOpen, muted, touch
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 								type: "button",
 								onClick: onRematch,
-								className: "flex flex-1 items-center justify-center gap-2 rounded border border-[#f5c778] bg-[#b8471c] py-3 font-display text-xs font-bold tracking-[0.16em] text-white uppercase hover:bg-[#cf5323]",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, { size: 15 }), "Rematch"]
+								className: "flex flex-1 items-center justify-center gap-2 rounded border border-[#f5c778] bg-[#b8471c] py-3 font-display text-xs font-bold tracking-[0.14em] text-white uppercase hover:bg-[#cf5323]",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, { size: 15 }), t.rematch]
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 								type: "button",
 								onClick: onReturnTitle,
-								className: "flex flex-1 items-center justify-center gap-2 rounded border border-[#d4a459]/40 bg-[#1e1730] py-3 font-display text-xs font-bold tracking-[0.14em] text-[#f3e3c6] uppercase hover:border-[#f0c77c]",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(House, { size: 15 }), "Title Screen"]
+								className: "flex flex-1 items-center justify-center gap-2 rounded border border-[#d4a459]/40 bg-[#1e1730] py-3 font-display text-xs font-bold tracking-[0.12em] text-[#f3e3c6] uppercase hover:border-[#f0c77c]",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(House, { size: 15 }), t.returnToTitle]
 							})]
 						})
 					]
@@ -54480,7 +55010,11 @@ var AUGMENTS = [
 	"swiftcast",
 	"siege"
 ];
-var GrimoireForge = ({ grimoire, onSave, onClose }) => {
+var GrimoireForge = ({ lang, grimoire, onSave, onClose }) => {
+	const t = STRINGS[lang];
+	const runeLabels = RUNE_LABELS_I18N[lang];
+	const shapeMeta = SHAPE_I18N[lang];
+	const augmentMeta = AUGMENT_I18N[lang];
 	const [draft, setDraft] = (0, import_react.useState)([
 		{ ...grimoire[0] },
 		{ ...grimoire[1] },
@@ -54526,13 +55060,13 @@ var GrimoireForge = ({ grimoire, onSave, onClose }) => {
 							className: "text-[#e4b464]"
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
 							className: "font-display text-lg font-bold tracking-[0.14em] text-[#f7e7c8] uppercase",
-							children: "Grimoire Spell Forge"
+							children: t.forgeTitle
 						})]
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 						type: "button",
 						onClick: onClose,
 						className: "rounded border border-[#d4a459]/30 p-1.5 text-[#cbbca8] hover:border-[#f0c77c] hover:text-white",
-						"aria-label": "Close Grimoire Forge",
+						"aria-label": t.cancel,
 						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { size: 18 })
 					})]
 				}),
@@ -54542,21 +55076,25 @@ var GrimoireForge = ({ grimoire, onSave, onClose }) => {
 						className: "flex flex-col gap-2.5",
 						children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-								className: "text-[11px] font-semibold tracking-[0.16em] text-[#b4a490] uppercase",
-								children: "Loadout Slots (Keys 1–3)"
+								className: "text-[11px] font-semibold tracking-[0.14em] text-[#b4a490] uppercase",
+								children: t.loadoutSlots
 							}),
 							draft.map((rec, idx) => {
 								const sp = computeSpell(rec);
 								return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 									type: "button",
 									onClick: () => setSelectedSlot(idx),
-									className: `flex flex-col gap-1.5 rounded border p-3 text-left transition-colors ${idx === selectedSlot ? "border-[#e4b464] bg-[#211936]" : "border-[#d4a459]/20 bg-[#1a1429]/80 hover:border-[#d4a459]/45"}`,
+									className: `flex flex-col gap-1.5 rounded border p-3 text-start transition-colors ${idx === selectedSlot ? "border-[#e4b464] bg-[#211936]" : "border-[#d4a459]/20 bg-[#1a1429]/80 hover:border-[#d4a459]/45"}`,
 									children: [
 										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 											className: "flex items-center justify-between",
 											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 												className: "font-mono-num text-[11px] font-bold text-[#e4b464]",
-												children: ["SLOT ", idx + 1]
+												children: [
+													t.slotLabel,
+													" ",
+													idx + 1
+												]
 											}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 												className: "flex items-center gap-1",
 												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RuneIcon, {
@@ -54575,9 +55113,9 @@ var GrimoireForge = ({ grimoire, onSave, onClose }) => {
 										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 											className: "text-[11px] text-[#afa08e]",
 											children: [
-												SHAPE_META[rec.shape].label,
+												shapeMeta[rec.shape].label,
 												" · ",
-												AUGMENT_META[rec.augment].label
+												augmentMeta[rec.augment].label
 											]
 										})
 									]
@@ -54587,7 +55125,7 @@ var GrimoireForge = ({ grimoire, onSave, onClose }) => {
 								type: "button",
 								onClick: handleReset,
 								className: "mt-auto flex items-center justify-center gap-1.5 rounded border border-[#d4a459]/25 py-2 text-xs text-[#cbbba6] hover:border-[#d4a459]/55 hover:text-white",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, { size: 13 }), "Restore Defaults"]
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, { size: 13 }), t.restoreDefaults]
 							})
 						]
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -54624,11 +55162,15 @@ var GrimoireForge = ({ grimoire, onSave, onClose }) => {
 											children: computed.name
 										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 											className: "text-xs text-[#d6c9b8]",
-											children: computed.tagline
+											children: lang === "ar" ? `${runeLabels[current.runeA]} + ${runeLabels[current.runeB]} · ${shapeMeta[current.shape].label}` : computed.tagline
 										})] })]
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 										className: "font-mono-num rounded border border-[#38bdf8]/40 bg-[#0d1d2e] px-2.5 py-1 text-xs font-bold text-[#7dd3fc]",
-										children: [computed.manaCost, " MANA"]
+										children: [
+											computed.manaCost,
+											" ",
+											t.manaUnit
+										]
 									})]
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 									className: "mt-3.5 grid grid-cols-2 gap-2.5 sm:grid-cols-4",
@@ -54637,10 +55179,14 @@ var GrimoireForge = ({ grimoire, onSave, onClose }) => {
 											className: "rounded bg-black/35 px-2.5 py-2",
 											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 												className: "flex items-center gap-1 text-[10px] tracking-wider text-[#b4a490] uppercase",
-												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Zap, {
-													size: 11,
-													className: "text-[#f59e0b]"
-												}), " Wizard Dmg"]
+												children: [
+													/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Zap, {
+														size: 11,
+														className: "text-[#f59e0b]"
+													}),
+													" ",
+													t.wizardDmg
+												]
 											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 												className: "font-mono-num mt-0.5 text-base font-bold text-white",
 												children: computed.damage
@@ -54650,10 +55196,14 @@ var GrimoireForge = ({ grimoire, onSave, onClose }) => {
 											className: "rounded bg-black/35 px-2.5 py-2",
 											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 												className: "flex items-center gap-1 text-[10px] tracking-wider text-[#b4a490] uppercase",
-												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldAlert, {
-													size: 11,
-													className: "text-[#ff642e]"
-												}), " Stone Siege"]
+												children: [
+													/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldAlert, {
+														size: 11,
+														className: "text-[#ff642e]"
+													}),
+													" ",
+													t.stoneSiege
+												]
 											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 												className: "font-mono-num mt-0.5 text-base font-bold text-[#ff9366]",
 												children: computed.structureDamage
@@ -54663,10 +55213,14 @@ var GrimoireForge = ({ grimoire, onSave, onClose }) => {
 											className: "rounded bg-black/35 px-2.5 py-2",
 											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 												className: "flex items-center gap-1 text-[10px] tracking-wider text-[#b4a490] uppercase",
-												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Gauge, {
-													size: 11,
-													className: "text-[#38bdf8]"
-												}), " Velocity"]
+												children: [
+													/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Gauge, {
+														size: 11,
+														className: "text-[#38bdf8]"
+													}),
+													" ",
+													t.velocity
+												]
 											}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 												className: "font-mono-num mt-0.5 text-base font-bold text-[#7dd3fc]",
 												children: [Math.round(computed.speed), " m/s"]
@@ -54676,7 +55230,7 @@ var GrimoireForge = ({ grimoire, onSave, onClose }) => {
 											className: "rounded bg-black/35 px-2.5 py-2",
 											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 												className: "text-[10px] tracking-wider text-[#b4a490] uppercase",
-												children: "Cooldown"
+												children: t.cooldown
 											}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 												className: "font-mono-num mt-0.5 text-base font-bold text-[#e2d6c5]",
 												children: [computed.cooldown.toFixed(2), "s"]
@@ -54688,8 +55242,8 @@ var GrimoireForge = ({ grimoire, onSave, onClose }) => {
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 								className: "grid gap-3 sm:grid-cols-2",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-									className: "mb-1.5 text-[11px] font-semibold tracking-[0.14em] text-[#c7b7a3] uppercase",
-									children: "Left Hand Rune (Key Q)"
+									className: "mb-1.5 text-[11px] font-semibold tracking-[0.12em] text-[#c7b7a3] uppercase",
+									children: t.leftHandRune
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 									className: "grid grid-cols-2 gap-1.5",
 									children: RUNE_ORDER.map((r) => {
@@ -54701,12 +55255,12 @@ var GrimoireForge = ({ grimoire, onSave, onClose }) => {
 											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RuneIcon, {
 												rune: r,
 												size: 16
-											}), RUNE_META[r].label]
+											}), runeLabels[r]]
 										}, r);
 									})
 								})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-									className: "mb-1.5 text-[11px] font-semibold tracking-[0.14em] text-[#c7b7a3] uppercase",
-									children: "Right Hand Rune (Key E)"
+									className: "mb-1.5 text-[11px] font-semibold tracking-[0.12em] text-[#c7b7a3] uppercase",
+									children: t.rightHandRune
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 									className: "grid grid-cols-2 gap-1.5",
 									children: RUNE_ORDER.map((r) => {
@@ -54718,14 +55272,14 @@ var GrimoireForge = ({ grimoire, onSave, onClose }) => {
 											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RuneIcon, {
 												rune: r,
 												size: 16
-											}), RUNE_META[r].label]
+											}), runeLabels[r]]
 										}, r);
 									})
 								})] })]
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-								className: "mb-1.5 text-[11px] font-semibold tracking-[0.14em] text-[#c7b7a3] uppercase",
-								children: "Delivery Form"
+								className: "mb-1.5 text-[11px] font-semibold tracking-[0.12em] text-[#c7b7a3] uppercase",
+								children: t.deliveryForm
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 								className: "grid grid-cols-3 gap-2",
 								children: SHAPES.map((s) => {
@@ -54733,20 +55287,20 @@ var GrimoireForge = ({ grimoire, onSave, onClose }) => {
 									return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 										type: "button",
 										onClick: () => updateSlot({ shape: s }),
-										className: `rounded border p-2.5 text-left transition-colors ${sel ? "border-[#e4b464] bg-[#292040]" : "border-white/10 bg-[#1a1428] hover:border-white/25"}`,
+										className: `rounded border p-2.5 text-start transition-colors ${sel ? "border-[#e4b464] bg-[#292040]" : "border-white/10 bg-[#1a1428] hover:border-white/25"}`,
 										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 											className: "text-xs font-bold text-white",
-											children: SHAPE_META[s].label
+											children: shapeMeta[s].label
 										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 											className: "mt-0.5 text-[10px] leading-snug text-[#b4a490]",
-											children: SHAPE_META[s].desc
+											children: shapeMeta[s].desc
 										})]
 									}, s);
 								})
 							})] }),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-								className: "mb-1.5 text-[11px] font-semibold tracking-[0.14em] text-[#c7b7a3] uppercase",
-								children: "Arcane Augment"
+								className: "mb-1.5 text-[11px] font-semibold tracking-[0.12em] text-[#c7b7a3] uppercase",
+								children: t.arcaneAugment
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 								className: "grid grid-cols-3 gap-2",
 								children: AUGMENTS.map((a) => {
@@ -54754,13 +55308,13 @@ var GrimoireForge = ({ grimoire, onSave, onClose }) => {
 									return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 										type: "button",
 										onClick: () => updateSlot({ augment: a }),
-										className: `rounded border p-2.5 text-left transition-colors ${sel ? "border-[#e4b464] bg-[#292040]" : "border-white/10 bg-[#1a1428] hover:border-white/25"}`,
+										className: `rounded border p-2.5 text-start transition-colors ${sel ? "border-[#e4b464] bg-[#292040]" : "border-white/10 bg-[#1a1428] hover:border-white/25"}`,
 										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 											className: "text-xs font-bold text-white",
-											children: AUGMENT_META[a].label
+											children: augmentMeta[a].label
 										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 											className: "mt-0.5 text-[10px] leading-snug text-[#b4a490]",
-											children: AUGMENT_META[a].desc
+											children: augmentMeta[a].desc
 										})]
 									}, a);
 								})
@@ -54774,12 +55328,12 @@ var GrimoireForge = ({ grimoire, onSave, onClose }) => {
 						type: "button",
 						onClick: onClose,
 						className: "rounded border border-white/15 px-4 py-2 text-xs font-semibold tracking-wider text-[#cfc1ae] uppercase hover:text-white",
-						children: "Cancel"
+						children: t.cancel
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 						type: "button",
 						onClick: handleConfirm,
-						className: "rounded border border-[#f5c778] bg-[#b8471c] px-5 py-2 font-display text-xs font-bold tracking-[0.16em] text-white uppercase hover:bg-[#cf5323]",
-						children: "Inscribe Grimoire"
+						className: "rounded border border-[#f5c778] bg-[#b8471c] px-5 py-2 font-display text-xs font-bold tracking-[0.14em] text-white uppercase hover:bg-[#cf5323]",
+						children: t.inscribeGrimoire
 					})]
 				})
 			]
@@ -54787,236 +55341,315 @@ var GrimoireForge = ({ grimoire, onSave, onClose }) => {
 	});
 };
 // src/components/LanLobbyModal.tsx
-var LanLobbyModal = ({ onHost, onJoin, onClose, errorMessage, initialRoomCode = "" }) => {
-	const [wizardName, setWizardName] = (0, import_react.useState)("Archmage");
-	const [joinCode, setJoinCode] = (0, import_react.useState)(initialRoomCode);
-	const [serverInput, setServerInput] = (0, import_react.useState)(() => getArenaServerUrl());
-	const [activeServerUrl, setActiveServerUrl] = (0, import_react.useState)(() => getArenaServerUrl());
+var LanLobbyModal = ({ lang, onHost, onHostOfflineWifi, onJoin, onClose, errorMessage, initialRoomCode = "" }) => {
+	const t = STRINGS[lang];
+	const isNativeLan = supportsNativeOfflineLan();
+	const [wizardName, setWizardName] = (0, import_react.useState)(lang === "ar" ? "الساحر" : "Archmage");
+	const [localIp, setLocalIp] = (0, import_react.useState)("");
+	const [udpHosts, setUdpHosts] = (0, import_react.useState)([]);
 	const [lanInfo, setLanInfo] = (0, import_react.useState)(null);
-	const [loading, setLoading] = (0, import_react.useState)(true);
-	const [copiedUrl, setCopiedUrl] = (0, import_react.useState)(false);
-	const isApk = isNativeAndroidApp();
+	const [scanning, setScanning] = (0, import_react.useState)(true);
+	const [showManual, setShowManual] = (0, import_react.useState)(Boolean(initialRoomCode));
+	const [manualHost, setManualHost] = (0, import_react.useState)(() => isNativeLan ? "" : getArenaServerUrl());
+	const [manualCode, setManualCode] = (0, import_react.useState)(initialRoomCode);
 	(0, import_react.useEffect)(() => {
-		if (initialRoomCode) setJoinCode(initialRoomCode);
+		if (initialRoomCode) {
+			setManualCode(initialRoomCode);
+			setShowManual(true);
+		}
 	}, [initialRoomCode]);
-	const fetchLanInfo = (0, import_react.useCallback)(async () => {
-		setLoading(true);
+	(0, import_react.useEffect)(() => {
+		if (!isNativeLan) return;
+		let cancelled = false;
+		let stopFn = null;
+		setScanning(true);
+		startNativeUdpDiscovery((snapshot) => {
+			if (cancelled) return;
+			if (snapshot.localIp) setLocalIp(snapshot.localIp);
+			setUdpHosts(Array.isArray(snapshot.hosts) ? snapshot.hosts : []);
+		}).then(({ snapshot, stop }) => {
+			if (cancelled) {
+				stop();
+				return;
+			}
+			stopFn = stop;
+			if (snapshot.localIp) setLocalIp(snapshot.localIp);
+			setUdpHosts(Array.isArray(snapshot.hosts) ? snapshot.hosts : []);
+			setScanning(false);
+		}).catch(() => {
+			if (!cancelled) setScanning(false);
+		});
+		return () => {
+			cancelled = true;
+			if (stopFn) stopFn();
+		};
+	}, [isNativeLan]);
+	const fetchWebLanInfo = (0, import_react.useCallback)(async () => {
+		if (isNativeLan) return;
+		setScanning(true);
 		try {
-			const res = await fetch(buildApiUrl("/api/lan-info", activeServerUrl));
+			const serverBase = manualHost.trim() || getArenaServerUrl();
+			const res = await fetch(buildApiUrl("/api/lan-info", serverBase));
 			if (res.ok) {
 				const data = await res.json();
 				setLanInfo(data);
+				if (data.addresses && data.addresses.length > 0) setLocalIp(data.addresses[0]);
+				if (Array.isArray(data.udpHosts)) setUdpHosts(data.udpHosts);
 			} else setLanInfo(null);
 		} catch {
 			setLanInfo(null);
 		} finally {
-			setLoading(false);
+			setScanning(false);
 		}
-	}, [activeServerUrl]);
+	}, [isNativeLan, manualHost]);
 	(0, import_react.useEffect)(() => {
-		fetchLanInfo();
+		if (isNativeLan) return;
+		fetchWebLanInfo();
 		const timer = window.setInterval(() => {
-			fetchLanInfo();
-		}, 3500);
+			fetchWebLanInfo();
+		}, 3e3);
 		return () => window.clearInterval(timer);
-	}, [fetchLanInfo]);
-	const handleApplyServer = () => {
-		const saved = setArenaServerUrl(serverInput);
-		setServerInput(saved);
-		setActiveServerUrl(saved);
+	}, [isNativeLan, fetchWebLanInfo]);
+	const handleRefresh = async () => {
+		if (isNativeLan) {
+			setScanning(true);
+			try {
+				const snap = await refreshNativeUdpDiscovery();
+				if (snap.localIp) setLocalIp(snap.localIp);
+				setUdpHosts(Array.isArray(snap.hosts) ? snap.hosts : []);
+			} catch {} finally {
+				setScanning(false);
+			}
+		} else await fetchWebLanInfo();
 	};
-	const shareUrl = !isApk && typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") && lanInfo && lanInfo.addresses.length > 0 ? `http://${lanInfo.addresses[0]}:${lanInfo.port}` : activeServerUrl;
-	const handleCopyUrl = () => {
-		try {
-			navigator.clipboard.writeText(shareUrl);
-			setCopiedUrl(true);
-			window.setTimeout(() => setCopiedUrl(false), 1800);
-		} catch {}
+	const handleManualConnect = () => {
+		const trimmed = manualHost.trim();
+		if (!trimmed) return;
+		const targetUrl = setArenaServerUrl(trimmed);
+		onJoin(wizardName, manualCode.trim().toUpperCase(), targetUrl);
 	};
+	const webRooms = !isNativeLan && lanInfo ? lanInfo.rooms : [];
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-		className: "fixed inset-0 z-40 flex items-center justify-center bg-[#090710]/85 p-4",
+		className: "fixed inset-0 z-40 flex items-center justify-center bg-[#090710]/85 p-3 sm:p-4",
 		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 			className: "flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-lg border border-[#d4a459]/45 bg-[#141020] text-[#f5ece0] shadow-2xl",
 			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "flex items-center justify-between border-b border-[#d4a459]/25 px-5 py-4",
+				className: "flex items-center justify-between border-b border-[#d4a459]/25 px-5 py-3.5",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "flex items-center gap-2.5",
 					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wifi, {
 						size: 18,
 						className: "text-[#38bdf8]"
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-						className: "font-display text-lg font-bold tracking-[0.14em] text-[#f7e7c8] uppercase",
-						children: "LAN & Friend PvP Arena"
+						className: "font-display text-base font-bold tracking-[0.12em] text-[#f7e7c8] uppercase sm:text-lg",
+						children: t.lanModalTitle
 					})]
 				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 					type: "button",
 					onClick: onClose,
 					className: "rounded border border-[#d4a459]/30 p-1.5 text-[#cbbca8] hover:border-[#f0c77c] hover:text-white",
-					"aria-label": "Close LAN Lobby",
+					"aria-label": t.cancel,
 					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { size: 18 })
 				})]
 			}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "flex flex-col gap-4 overflow-y-auto p-5",
+				className: "flex flex-col gap-3.5 overflow-y-auto p-4 sm:p-5",
 				children: [
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "rounded border border-[#38bdf8]/35 bg-[#0f1a2a] p-3.5",
-						children: [
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-center justify-between gap-2",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "flex items-center gap-2 text-xs font-semibold tracking-wider text-[#7dd3fc] uppercase",
-									children: [isApk ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Server, { size: 15 }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Smartphone, { size: 15 }), isApk ? "Arena Server / Wi-Fi LAN Host" : "Play With a Friend on Android / Wi-Fi"]
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-									type: "button",
-									onClick: handleCopyUrl,
-									className: "flex items-center gap-1 rounded border border-[#38bdf8]/40 bg-[#152840] px-2.5 py-1 text-[11px] font-semibold text-[#bae6fd] hover:bg-[#1b3554]",
-									children: [copiedUrl ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { size: 12 }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Copy, { size: 12 }), copiedUrl ? "Copied" : "Copy Link"]
-								})]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "mt-2 flex gap-2",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-									type: "text",
-									value: serverInput,
-									onChange: (e) => setServerInput(e.target.value),
-									placeholder: "http://192.168.1.42:3000",
-									className: "font-mono-num w-full rounded border border-[#38bdf8]/30 bg-[#0b1320] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#7dd3fc]"
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-									type: "button",
-									onClick: handleApplyServer,
-									className: "shrink-0 rounded border border-[#38bdf8]/50 bg-[#152d47] px-3 py-1.5 text-[11px] font-bold tracking-wider text-[#d6f0ff] uppercase hover:bg-[#1c3d5e]",
-									children: "Connect"
-								})]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-								className: "mt-1.5 text-[11px] text-[#9eb7cf]",
-								children: [
-									"Use the hosted URL to duel anywhere, or enter a local Wi-Fi LAN server IP (e.g.",
-									" ",
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "font-mono-num text-[#e0f2fe]",
-										children: "http://192.168.1.10:3000"
-									}),
-									") for offline LAN play."
-								]
-							})
-						]
+						className: "flex flex-wrap items-center justify-between gap-2 rounded border border-[#38bdf8]/35 bg-[#0f1a2a] px-3.5 py-2.5",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center gap-2 text-xs font-semibold text-[#7dd3fc]",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Radio, {
+								size: 15,
+								className: "shrink-0 text-[#38bdf8]"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.offlineWifiBadge })]
+						}), localIp && localIp !== "127.0.0.1" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center gap-1.5 text-[11px] text-[#bae6fd]",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+								className: "text-[#8cb2d1]",
+								children: [t.localDeviceIp, ":"]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "font-mono-num rounded bg-[#142840] px-2 py-0.5 font-bold text-white",
+								children: localIp
+							})]
+						})]
 					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
-						className: "mb-1 block text-[11px] font-semibold tracking-[0.14em] text-[#c7b7a3] uppercase",
-						children: "Wizard Title"
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-						type: "text",
-						maxLength: 18,
-						value: wizardName,
-						onChange: (e) => setWizardName(e.target.value),
-						placeholder: "Archmage",
-						className: "w-full rounded border border-[#d4a459]/35 bg-[#1b152b] px-3 py-2.5 text-sm text-white outline-none focus:border-[#e4b464]"
-					})] }),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "grid gap-3 sm:grid-cols-[1fr_auto]",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+							className: "mb-1 block text-[11px] font-semibold tracking-[0.12em] text-[#c7b7a3] uppercase",
+							children: t.wizardTitle
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+							type: "text",
+							maxLength: 18,
+							value: wizardName,
+							onChange: (e) => setWizardName(e.target.value),
+							placeholder: t.wizardPlaceholder,
+							className: "w-full rounded border border-[#d4a459]/35 bg-[#1b152b] px-3 py-2.5 text-sm text-white outline-none focus:border-[#e4b464]"
+						})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							onClick: () => {
+								if (isNativeLan) onHostOfflineWifi(wizardName);
+								else onHost(wizardName, void 0, manualHost.trim() || getArenaServerUrl());
+							},
+							className: "flex flex-col items-center justify-center rounded border border-[#f5c778] bg-[#b8471c] px-4 py-2.5 text-center transition-colors hover:bg-[#cf5323] sm:self-end",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "font-display text-xs font-bold tracking-[0.12em] text-white uppercase sm:text-sm",
+								children: isNativeLan ? t.hostLocalWifi : t.hostServerRoom
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "mt-0.5 max-w-[230px] text-[10px] leading-tight text-[#ffe4cc]",
+								children: isNativeLan ? t.hostLocalDesc : t.hostServerDesc
+							})]
+						})]
+					}),
 					errorMessage && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 						className: "rounded border border-rose-500/50 bg-rose-950/60 px-3 py-2 text-xs text-rose-200",
 						children: errorMessage
 					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "grid gap-3 sm:grid-cols-2",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-							type: "button",
-							onClick: () => onHost(wizardName, void 0, activeServerUrl),
-							className: "flex flex-col items-center justify-center rounded border border-[#f5c778] bg-[#b8471c] px-4 py-3.5 text-center transition-colors hover:bg-[#cf5323]",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: "font-display text-sm font-bold tracking-[0.14em] text-white uppercase",
-								children: "Host New Sanctum"
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: "mt-0.5 text-[11px] text-[#ffe4cc]",
-								children: "Creates a LAN room & code"
-							})]
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex flex-col justify-between gap-2 rounded border border-[#d4a459]/30 bg-[#1a1428] p-3",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-								className: "text-[11px] font-semibold tracking-[0.12em] text-[#c7b7a3] uppercase",
-								children: "Join By Room Code"
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex gap-2",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-									type: "text",
-									maxLength: 4,
-									value: joinCode,
-									onChange: (e) => setJoinCode(e.target.value.toUpperCase()),
-									placeholder: "ABCD",
-									className: "font-mono-num w-full rounded border border-[#d4a459]/35 bg-[#110d1b] px-3 py-1.5 text-center text-sm font-bold tracking-[0.25em] text-white uppercase outline-none focus:border-[#e4b464]"
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-									type: "button",
-									disabled: joinCode.trim().length < 4,
-									onClick: () => onJoin(wizardName, joinCode.trim(), activeServerUrl),
-									className: "rounded border border-[#e4b464] bg-[#2a2042] px-3.5 py-1.5 font-display text-xs font-bold tracking-wider text-[#f7e7c8] uppercase disabled:opacity-40 hover:bg-[#382b57]",
-									children: "Join"
-								})]
-							})]
-						})]
-					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "mb-2 flex items-center justify-between",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-							className: "text-[11px] font-semibold tracking-[0.14em] text-[#c7b7a3] uppercase",
-							children: "Active Sanctum Rooms"
+							className: "text-[11px] font-semibold tracking-[0.12em] text-[#c7b7a3] uppercase",
+							children: t.discoveredHostsTitle
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 							type: "button",
-							onClick: () => void fetchLanInfo(),
+							onClick: () => void handleRefresh(),
 							className: "flex items-center gap-1 text-[11px] text-[#b4a490] hover:text-white",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RefreshCw, {
 								size: 12,
-								className: loading ? "animate-spin" : ""
-							}), "Refresh"]
+								className: scanning ? "animate-spin" : ""
+							}), t.refresh]
 						})]
-					}), lanInfo && lanInfo.rooms.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+					}), udpHosts.length > 0 || webRooms.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "flex flex-col gap-2",
-						children: lanInfo.rooms.map((room) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center justify-between rounded border border-[#d4a459]/25 bg-[#1a1428] px-3.5 py-2.5",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-center gap-2",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: "font-mono-num rounded bg-[#2c2144] px-2 py-0.5 text-xs font-bold tracking-widest text-[#f5c778]",
-									children: room.code
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-									className: "text-sm font-semibold text-white",
-									children: [room.hostName, "'s Sanctum"]
+						children: [udpHosts.map((host) => {
+							const isFull = host.players >= host.maxPlayers;
+							return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center justify-between gap-2 rounded border border-[#38bdf8]/35 bg-[#151c2e] px-3.5 py-2.5",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "min-w-0",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex flex-wrap items-center gap-2",
+										children: [
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "truncate text-sm font-bold text-white",
+												children: host.hostName
+											}),
+											host.roomCode && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "font-mono-num rounded bg-[#272042] px-1.5 py-0.5 text-[10px] font-bold tracking-widest text-[#f5c778]",
+												children: host.roomCode
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+												className: "font-mono-num text-[11px] text-[#7dd3fc]",
+												children: [
+													host.ip,
+													":",
+													host.port
+												]
+											})
+										]
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "mt-0.5 flex items-center gap-1.5 text-[11px] text-[#a9b8c9]",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Users, { size: 11 }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.wizardsCount.replace("{p}", String(host.players)).replace("{max}", String(host.maxPlayers)).replace("{r}", String(host.roundNumber)) })]
+									})]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									disabled: isFull,
+									onClick: () => onJoin(wizardName, host.roomCode, `ws://${host.ip}:${host.port}/ws`),
+									className: "shrink-0 rounded border border-[#38bdf8]/65 bg-[#102b44] px-3 py-1.5 text-xs font-bold tracking-wider text-[#d6f0ff] uppercase disabled:opacity-40 hover:bg-[#173e61]",
+									children: isFull ? t.full : t.joinDuel
 								})]
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "mt-0.5 flex items-center gap-2 text-[11px] text-[#a99b88]",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Users, { size: 11 }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
-									room.players,
-									"/",
-									room.maxPlayers,
-									" Wizards · Round ",
-									room.roundNumber
-								] })]
-							})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-								type: "button",
-								disabled: room.players >= room.maxPlayers,
-								onClick: () => onJoin(wizardName, room.code, activeServerUrl),
-								className: "rounded border border-[#38bdf8]/55 bg-[#10263a] px-3 py-1.5 text-xs font-bold tracking-wider text-[#bae6fd] uppercase disabled:opacity-40 hover:bg-[#173652]",
-								children: room.players >= room.maxPlayers ? "Full" : "Duel"
-							})]
-						}, room.code))
+							}, host.id);
+						}), webRooms.map((room) => {
+							const isFull = room.players >= room.maxPlayers;
+							return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center justify-between gap-2 rounded border border-[#d4a459]/25 bg-[#1a1428] px-3.5 py-2.5",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center gap-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "font-mono-num rounded bg-[#2c2144] px-2 py-0.5 text-xs font-bold tracking-widest text-[#f5c778]",
+										children: room.code
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-sm font-semibold text-white",
+										children: room.hostName
+									})]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "mt-0.5 flex items-center gap-1.5 text-[11px] text-[#a99b88]",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Users, { size: 11 }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.wizardsCount.replace("{p}", String(room.players)).replace("{max}", String(room.maxPlayers)).replace("{r}", String(room.roundNumber)) })]
+								})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									disabled: isFull,
+									onClick: () => onJoin(wizardName, room.code, manualHost.trim() || getArenaServerUrl()),
+									className: "shrink-0 rounded border border-[#38bdf8]/55 bg-[#10263a] px-3 py-1.5 text-xs font-bold tracking-wider text-[#bae6fd] uppercase disabled:opacity-40 hover:bg-[#173652]",
+									children: isFull ? t.full : t.joinDuel
+								})]
+							}, room.code);
+						})]
 					}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "rounded border border-dashed border-[#d4a459]/20 bg-[#110d1b] px-4 py-5 text-center text-xs text-[#9b8d7d]",
-						children: [
-							"No open rooms on this server yet. Tap ",
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
-								className: "text-[#f0c77c]",
-								children: "Host New Sanctum"
-							}),
-							" to open an arena!"
-						]
-					})] })
+						className: "rounded border border-dashed border-[#38bdf8]/25 bg-[#101422] px-4 py-4 text-center text-xs leading-relaxed text-[#a8b6c7]",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "mb-1 text-[11px] font-semibold text-[#7dd3fc]",
+							children: t.scanningWifi
+						}), isNativeLan ? t.noUdpHostsApk : t.noUdpHostsWeb]
+					})] }),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "rounded border border-white/10 bg-[#181326]",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							onClick: () => setShowManual((v) => !v),
+							className: "flex w-full items-center justify-between px-3.5 py-2.5 text-xs font-semibold text-[#cfc1ae] hover:text-white",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+								className: "flex items-center gap-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Server, {
+									size: 13,
+									className: "text-[#d4a459]"
+								}), t.manualConnectToggle]
+							}), showManual ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronUp, { size: 15 }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronDown, { size: 15 })]
+						}), showManual && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex flex-col gap-2 border-t border-white/10 px-3.5 py-3",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-[11px] leading-relaxed text-[#a79a8a]",
+								children: t.manualConnectHint
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "grid gap-2 sm:grid-cols-[1fr_130px_auto]",
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										type: "text",
+										dir: "ltr",
+										value: manualHost,
+										onChange: (e) => setManualHost(e.target.value),
+										placeholder: t.serverIpPlaceholder,
+										className: "font-mono-num rounded border border-[#d4a459]/30 bg-[#100c1a] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#e4b464]"
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										type: "text",
+										dir: "ltr",
+										maxLength: 4,
+										value: manualCode,
+										onChange: (e) => setManualCode(e.target.value.toUpperCase()),
+										placeholder: t.roomCodePlaceholder,
+										className: "font-mono-num rounded border border-[#d4a459]/30 bg-[#100c1a] px-2.5 py-1.5 text-center text-xs font-bold tracking-widest text-white uppercase outline-none focus:border-[#e4b464]"
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										disabled: !manualHost.trim(),
+										onClick: handleManualConnect,
+										className: "rounded border border-[#e4b464] bg-[#2a2042] px-3 py-1.5 font-display text-xs font-bold tracking-wider text-[#f7e7c8] uppercase disabled:opacity-40 hover:bg-[#382b57]",
+										children: t.connectManual
+									})
+								]
+							})]
+						})]
+					})
 				]
 			})]
 		})
 	});
 };
 // src/components/LayoutEditorOverlay.tsx
-var LayoutEditorOverlay = ({ settings, selectedControl, onChangeSettings, onSaveAndClose, onCancel }) => {
+var LayoutEditorOverlay = ({ settings, selectedControl, lang, onChangeLanguage, onChangeSettings, onSaveAndClose, onCancel }) => {
 	const [tab, setTab] = (0, import_react.useState)("buttons");
+	const t = STRINGS[lang];
+	const controlLabels = CONTROL_LABELS_I18N[lang];
 	const currentPlacement = settings.placements[selectedControl];
 	const updateSelected = (patch) => {
 		onChangeSettings({
@@ -55054,7 +55687,7 @@ var LayoutEditorOverlay = ({ settings, selectedControl, onChangeSettings, onSave
 				}
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "pointer-events-auto mx-auto mt-2.5 flex w-[min(640px,96vw)] flex-col gap-2 rounded-lg border border-[#e4b464]/55 bg-[#120e1e]/95 px-3.5 py-2.5 text-[#f5ece0] shadow-2xl",
+				className: "pointer-events-auto mx-auto mt-2.5 flex w-[min(660px,96vw)] flex-col gap-2 rounded-lg border border-[#e4b464]/55 bg-[#120e1e]/95 px-3.5 py-2.5 text-[#f5ece0] shadow-2xl",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "flex flex-wrap items-center justify-between gap-2",
 					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -55063,12 +55696,12 @@ var LayoutEditorOverlay = ({ settings, selectedControl, onChangeSettings, onSave
 							type: "button",
 							onClick: () => setTab("buttons"),
 							className: `flex items-center gap-1.5 rounded border px-2.5 py-1 text-[11px] font-bold tracking-wider uppercase ${tab === "buttons" ? "border-[#e4b464] bg-[#281e3f] text-[#f7e7c8]" : "border-white/15 bg-[#191329] text-[#b4a490]"}`,
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Move, { size: 12 }), "Touch Layout"]
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Move, { size: 12 }), t.touchLayoutTab]
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 							type: "button",
 							onClick: () => setTab("camera"),
 							className: `flex items-center gap-1.5 rounded border px-2.5 py-1 text-[11px] font-bold tracking-wider uppercase ${tab === "camera" ? "border-[#e4b464] bg-[#281e3f] text-[#f7e7c8]" : "border-white/15 bg-[#191329] text-[#b4a490]"}`,
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(SlidersVertical, { size: 12 }), "Camera & HUD"]
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(SlidersVertical, { size: 12 }), t.cameraHudTab]
 						})]
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "flex items-center gap-1.5",
@@ -55077,20 +55710,20 @@ var LayoutEditorOverlay = ({ settings, selectedControl, onChangeSettings, onSave
 								type: "button",
 								onClick: handleResetAll,
 								className: "flex items-center gap-1 rounded border border-white/15 bg-[#1a1428] px-2.5 py-1 text-[11px] font-semibold text-[#cfc1ae] hover:text-white",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, { size: 12 }), "Reset"]
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, { size: 12 }), t.reset]
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 								type: "button",
 								onClick: onCancel,
 								className: "flex items-center gap-1 rounded border border-white/15 bg-[#1a1428] px-2 py-1 text-[11px] font-semibold text-[#cfc1ae] hover:text-white",
-								"aria-label": "Cancel layout edits",
+								"aria-label": t.cancel,
 								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { size: 13 })
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 								type: "button",
 								onClick: onSaveAndClose,
 								className: "flex items-center gap-1 rounded border border-[#f5c778] bg-[#b8471c] px-3 py-1 font-display text-[11px] font-bold tracking-wider text-white uppercase hover:bg-[#cf5323]",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { size: 13 }), "Save"]
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { size: 13 }), t.save]
 							})
 						]
 					})]
@@ -55101,10 +55734,10 @@ var LayoutEditorOverlay = ({ settings, selectedControl, onChangeSettings, onSave
 							className: "flex items-center gap-2",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 								className: "text-[10px] font-semibold tracking-wider text-[#b4a490] uppercase",
-								children: "Selected:"
+								children: t.selected
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 								className: "rounded bg-[#292040] px-2 py-0.5 text-[11px] font-bold text-[#f5c778]",
-								children: CONTROL_LABELS[selectedControl]
+								children: controlLabels[selectedControl]
 							})]
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -55114,7 +55747,7 @@ var LayoutEditorOverlay = ({ settings, selectedControl, onChangeSettings, onSave
 								children: [
 									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 										className: "text-[#c7b7a3]",
-										children: "Size"
+										children: t.size
 									}),
 									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 										type: "range",
@@ -55135,7 +55768,7 @@ var LayoutEditorOverlay = ({ settings, selectedControl, onChangeSettings, onSave
 								children: [
 									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 										className: "text-[#c7b7a3]",
-										children: "Opacity"
+										children: t.opacity
 									}),
 									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 										type: "range",
@@ -55158,25 +55791,25 @@ var LayoutEditorOverlay = ({ settings, selectedControl, onChangeSettings, onSave
 							children: [
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 									className: "text-[#a69684] uppercase",
-									children: "Presets:"
+									children: t.presets
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 									type: "button",
 									onClick: () => applyPreset("default"),
 									className: "rounded border border-white/15 bg-[#1b152a] px-2 py-0.5 text-[#e2d6c5] hover:border-[#e4b464]",
-									children: "Default"
+									children: t.presetDefault
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 									type: "button",
 									onClick: () => applyPreset("compact"),
 									className: "rounded border border-white/15 bg-[#1b152a] px-2 py-0.5 text-[#e2d6c5] hover:border-[#e4b464]",
-									children: "Compact"
+									children: t.presetCompact
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 									type: "button",
 									onClick: () => applyPreset("claw"),
 									className: "rounded border border-white/15 bg-[#1b152a] px-2 py-0.5 text-[#e2d6c5] hover:border-[#e4b464]",
-									children: "4-Finger Claw"
+									children: t.presetClaw
 								})
 							]
 						})
@@ -55188,13 +55821,13 @@ var LayoutEditorOverlay = ({ settings, selectedControl, onChangeSettings, onSave
 							className: "flex items-center gap-2 text-[11px]",
 							children: [
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: "w-24 text-[#c7b7a3]",
-									children: "Aim Sensitivity"
+									className: "w-28 shrink-0 text-[#c7b7a3]",
+									children: t.cameraSensitivity
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 									type: "range",
-									min: .4,
-									max: 2.4,
+									min: .2,
+									max: 3.5,
 									step: .05,
 									value: settings.lookSensitivity,
 									onChange: (e) => onChangeSettings({
@@ -55204,7 +55837,7 @@ var LayoutEditorOverlay = ({ settings, selectedControl, onChangeSettings, onSave
 									className: "w-full accent-[#e4b464]"
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-									className: "font-mono-num w-10 text-right text-[10px] text-white",
+									className: "font-mono-num w-11 text-right text-[10px] text-white",
 									children: [settings.lookSensitivity.toFixed(2), "x"]
 								})
 							]
@@ -55213,8 +55846,37 @@ var LayoutEditorOverlay = ({ settings, selectedControl, onChangeSettings, onSave
 							className: "flex items-center gap-2 text-[11px]",
 							children: [
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: "w-24 text-[#c7b7a3]",
-									children: "Cam Smoothing"
+									className: "w-28 shrink-0 text-[#c7b7a3]",
+									children: t.cameraDeadzone
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+									type: "range",
+									min: 0,
+									max: 24,
+									step: 1,
+									value: settings.lookDeadzone,
+									onChange: (e) => onChangeSettings({
+										...settings,
+										lookDeadzone: Number(e.target.value)
+									}),
+									className: "w-full accent-[#f97316]"
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "font-mono-num w-11 text-right text-[10px] text-white",
+									children: [
+										Math.round(settings.lookDeadzone),
+										" ",
+										t.pxUnit
+									]
+								})
+							]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+							className: "flex items-center gap-2 text-[11px]",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "w-28 shrink-0 text-[#c7b7a3]",
+									children: t.cameraSmoothing
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 									type: "range",
@@ -55229,7 +55891,7 @@ var LayoutEditorOverlay = ({ settings, selectedControl, onChangeSettings, onSave
 									className: "w-full accent-[#38bdf8]"
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-									className: "font-mono-num w-10 text-right text-[10px] text-white",
+									className: "font-mono-num w-11 text-right text-[10px] text-white",
 									children: [Math.round(settings.lookSmoothing * 100), "%"]
 								})
 							]
@@ -55238,8 +55900,8 @@ var LayoutEditorOverlay = ({ settings, selectedControl, onChangeSettings, onSave
 							className: "flex items-center gap-2 text-[11px]",
 							children: [
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: "w-24 text-[#c7b7a3]",
-									children: "HUD Size"
+									className: "w-28 shrink-0 text-[#c7b7a3]",
+									children: t.hudSize
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 									type: "range",
@@ -55254,16 +55916,16 @@ var LayoutEditorOverlay = ({ settings, selectedControl, onChangeSettings, onSave
 									className: "w-full accent-[#e4b464]"
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-									className: "font-mono-num w-10 text-right text-[10px] text-white",
+									className: "font-mono-num w-11 text-right text-[10px] text-white",
 									children: [Math.round(settings.hudScale * 100), "%"]
 								})
 							]
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-							className: "flex cursor-pointer items-center justify-between rounded border border-white/10 bg-[#1a1428] px-2.5 py-1 text-[11px]",
+							className: "flex cursor-pointer items-center justify-between rounded border border-white/10 bg-[#1a1428] px-2.5 py-1.5 text-[11px]",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 								className: "text-[#c7b7a3]",
-								children: "Invert Look Y-Axis"
+								children: t.invertY
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 								type: "checkbox",
 								checked: settings.invertY,
@@ -55273,13 +55935,36 @@ var LayoutEditorOverlay = ({ settings, selectedControl, onChangeSettings, onSave
 								}),
 								className: "accent-[#e4b464]"
 							})]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center justify-between rounded border border-white/10 bg-[#1a1428] px-2.5 py-1 text-[11px]",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+								className: "flex items-center gap-1.5 text-[#c7b7a3]",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Languages, {
+									size: 13,
+									className: "text-[#e4b464]"
+								}), t.languageLabel]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-1",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => onChangeLanguage("en"),
+									className: `rounded px-2 py-0.5 text-[10px] font-bold ${lang === "en" ? "bg-[#e4b464] text-[#140f1e]" : "bg-[#120e1c] text-[#bfb09d] hover:text-white"}`,
+									children: "EN"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => onChangeLanguage("ar"),
+									className: `rounded px-2 py-0.5 text-[10px] font-bold ${lang === "ar" ? "bg-[#e4b464] text-[#140f1e]" : "bg-[#120e1c] text-[#bfb09d] hover:text-white"}`,
+									children: "عربي"
+								})]
+							})]
 						})
 					]
 				})]
 			}),
 			tab === "buttons" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-				className: "pointer-events-none fixed bottom-2 left-1/2 -translate-x-1/2 rounded bg-[#120e1c]/88 px-3 py-1 text-[10px] tracking-wider text-[#d6c2a6] uppercase",
-				children: "Drag any button to reposition · Tap to resize or fade · Saved automatically to device"
+				className: "pointer-events-none fixed bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-[#120e1c]/88 px-3 py-1 text-[10px] tracking-wider text-[#d6c2a6] uppercase",
+				children: t.editorHint
 			})
 		]
 	});
@@ -55345,10 +56030,11 @@ function useOnlineStatus() {
 	return isOnline;
 }
 // src/components/PWAInstallButton.tsx
-var PWAInstallButton = ({ compact = false }) => {
+var PWAInstallButton = ({ compact = false, lang = "en" }) => {
 	const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
 	const [showGuide, setShowGuide] = (0, import_react.useState)(false);
 	const [copied, setCopied] = (0, import_react.useState)(false);
+	const t = STRINGS[lang];
 	if (isInstalled || isNativeAndroidApp()) return null;
 	const appUrl = typeof window !== "undefined" ? window.location.origin : "";
 	const handleClick = async () => {
@@ -55375,9 +56061,9 @@ var PWAInstallButton = ({ compact = false }) => {
 		}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Smartphone, {
 			size: 15,
 			className: "text-[#38bdf8]"
-		}), isInstallable ? "Install Android App" : isIOS ? "Install on iOS" : "Install on Android"]
+		}), isInstallable ? t.installAndroidApp : isIOS ? t.installOnIos : t.installOnAndroid]
 	}), showGuide && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-		className: "pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-[#090710]/85 p-4 text-left",
+		className: "pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-[#090710]/85 p-4 text-start",
 		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 			className: "w-full max-w-md rounded-lg border border-[#d4a459]/45 bg-[#141020] p-5 text-[#f5ece0] shadow-2xl",
 			children: [
@@ -55390,13 +56076,13 @@ var PWAInstallButton = ({ compact = false }) => {
 							className: "text-[#38bdf8]"
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
 							className: "font-display text-base font-bold tracking-[0.12em] text-[#f7e7c8] uppercase",
-							children: isIOS ? "Install on iPhone / iPad" : "Install on Android"
+							children: isIOS ? t.installOnIos : t.installOnAndroid
 						})]
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 						type: "button",
 						onClick: () => setShowGuide(false),
 						className: "rounded border border-[#d4a459]/30 p-1 text-[#cbbca8] hover:text-white",
-						"aria-label": "Close install guide",
+						"aria-label": t.cancel,
 						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { size: 16 })
 					})]
 				}),
@@ -55441,16 +56127,16 @@ var PWAInstallButton = ({ compact = false }) => {
 							}),
 							" Open the app URL below directly in ",
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "Chrome on Android" }),
-							" (outside embedded previews)."
+							"."
 						] }),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", { children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
 								className: "text-white",
 								children: "2."
 							}),
-							" Tap the in-app ",
+							" Tap ",
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "Install Android App" }),
-							" button or Chrome's ",
+							" or Chrome's ",
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "⋮ menu → Install app" }),
 							"."
 						] }),
@@ -55461,7 +56147,7 @@ var PWAInstallButton = ({ compact = false }) => {
 							}),
 							" Launch ",
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "Sanctum" }),
-							" from your Android Home Screen — it runs full-screen with touch controls, and Solo mode works offline!"
+							" from your Android Home Screen — Solo & local Wi-Fi LAN work offline!"
 						] })
 					]
 				}),
@@ -55471,15 +56157,16 @@ var PWAInstallButton = ({ compact = false }) => {
 						className: "flex items-center justify-between gap-2",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 							className: "text-[10px] font-semibold tracking-wider text-[#7dd3fc] uppercase",
-							children: "App Link (Share With Friend Too)"
+							children: t.copyLink
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 							type: "button",
 							onClick: handleCopy,
 							className: "flex items-center gap-1 rounded border border-[#38bdf8]/40 bg-[#152840] px-2 py-1 text-[10px] font-semibold text-[#bae6fd] hover:bg-[#1b3554]",
-							children: [copied ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { size: 11 }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Copy, { size: 11 }), copied ? "Copied" : "Copy"]
+							children: [copied ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { size: 11 }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Copy, { size: 11 }), copied ? t.copied : t.copyLink]
 						})]
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 						className: "font-mono-num mt-1.5 break-all text-[11px] text-white",
+						dir: "ltr",
 						children: appUrl
 					})]
 				}),
@@ -55487,21 +56174,25 @@ var PWAInstallButton = ({ compact = false }) => {
 					type: "button",
 					onClick: () => setShowGuide(false),
 					className: "mt-4 w-full rounded border border-[#d4a459]/45 bg-[#1e1730] py-2.5 font-display text-xs font-bold tracking-[0.14em] text-[#f3e3c6] uppercase hover:border-[#f0c77c]",
-					children: "Got It"
+					children: t.gotIt
 				})
 			]
 		})
 	})] });
 };
-var OfflineIndicator = () => {
-	if (useOnlineStatus()) return null;
+var OfflineIndicator = ({ lang = "en" }) => {
+	const isOnline = useOnlineStatus();
+	const t = STRINGS[lang];
+	if (isOnline || isNativeAndroidApp()) return null;
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 		className: "pointer-events-none fixed top-3 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded border border-[#f59e0b]/60 bg-[#291b09]/95 px-3 py-1.5 text-[11px] font-semibold text-[#fde68a] shadow-lg",
-		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(WifiOff, { size: 13 }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Offline Mode — Solo Duel available; reconnect for PvP rooms" })]
+		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(WifiOff, { size: 13 }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.offlineBanner })]
 	});
 };
 // src/components/TitleScreen.tsx
-var TitleScreen = ({ onStartSolo, onOpenLan, onOpenForge, onOpenControls, touchEnabled, muted, onToggleMute, modalOpen }) => {
+var TitleScreen = ({ lang, onToggleLanguage, onStartSolo, onOpenLan, onOpenForge, onOpenControls, touchEnabled, muted, onToggleMute, modalOpen }) => {
+	const t = STRINGS[lang];
+	const isAr = lang === "ar";
 	(0, import_react.useEffect)(() => {
 		const onKey = (e) => {
 			if (modalOpen) return;
@@ -55514,7 +56205,7 @@ var TitleScreen = ({ onStartSolo, onOpenLan, onOpenForge, onOpenControls, touchE
 		return () => window.removeEventListener("keydown", onKey);
 	}, [onStartSolo, modalOpen]);
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		className: "pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-6 sm:p-10",
+		className: "pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-5 sm:p-10",
 		children: [
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 				className: "pointer-events-none fixed inset-0 -z-10",
@@ -55522,24 +56213,40 @@ var TitleScreen = ({ onStartSolo, onOpenLan, onOpenForge, onOpenControls, touchE
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: "flex items-start justify-between gap-2",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(PWAInstallButton, { compact: true }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(PWAInstallButton, {
+					compact: true,
+					lang
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "pointer-events-auto flex items-center gap-2",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-						type: "button",
-						onClick: onOpenControls,
-						"aria-label": "Customize controls and camera",
-						className: "flex h-10 items-center gap-1.5 rounded border border-[#d4a459]/35 bg-[#120e1c]/85 px-3 text-xs font-semibold tracking-wider text-[#e8d5b7] uppercase transition-colors hover:border-[#f0c77c] hover:text-white",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(SlidersVertical, {
-							size: 15,
-							className: "text-[#e4b464]"
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Controls" })]
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-						type: "button",
-						onClick: onToggleMute,
-						"aria-label": muted ? "Unmute audio" : "Mute audio",
-						className: "flex h-10 w-10 items-center justify-center rounded border border-[#d4a459]/35 bg-[#120e1c]/85 text-[#e8d5b7] transition-colors hover:border-[#f0c77c] hover:text-white",
-						children: muted ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(VolumeX, { size: 18 }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Volume2, { size: 18 })
-					})]
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							onClick: onToggleLanguage,
+							"aria-label": "Switch language",
+							className: "flex h-10 items-center gap-1.5 rounded border border-[#d4a459]/35 bg-[#120e1c]/85 px-3 text-xs font-bold text-[#f3e3c6] transition-colors hover:border-[#f0c77c] hover:text-white",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Languages, {
+								size: 15,
+								className: "text-[#38bdf8]"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.languageToggle })]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							onClick: onOpenControls,
+							"aria-label": t.controls,
+							className: "flex h-10 items-center gap-1.5 rounded border border-[#d4a459]/35 bg-[#120e1c]/85 px-3 text-xs font-semibold tracking-wider text-[#e8d5b7] uppercase transition-colors hover:border-[#f0c77c] hover:text-white",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(SlidersVertical, {
+								size: 15,
+								className: "text-[#e4b464]"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.controls })]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							onClick: onToggleMute,
+							"aria-label": muted ? t.unmuteAudio : t.muteAudio,
+							className: "flex h-10 w-10 items-center justify-center rounded border border-[#d4a459]/35 bg-[#120e1c]/85 text-[#e8d5b7] transition-colors hover:border-[#f0c77c] hover:text-white",
+							children: muted ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(VolumeX, { size: 18 }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Volume2, { size: 18 })
+						})
+					]
 				})]
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -55642,22 +56349,22 @@ var TitleScreen = ({ onStartSolo, onOpenLan, onOpenForge, onOpenControls, touchE
 								y: "92",
 								textAnchor: "middle",
 								fill: "url(#goldLeaf)",
-								fontFamily: "Cinzel, Georgia, serif",
+								fontFamily: isAr ? "Cairo, Tahoma, Arial, sans-serif" : "Cinzel, Georgia, serif",
 								fontWeight: "800",
-								fontSize: "56",
-								letterSpacing: "8",
-								children: "SHATTERED"
+								fontSize: isAr ? "58" : "56",
+								letterSpacing: isAr ? "0" : "8",
+								children: t.appTitleUpper
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("text", {
 								x: "320",
 								y: "142",
 								textAnchor: "middle",
 								fill: "#f7efe3",
-								fontFamily: "Cinzel, Georgia, serif",
+								fontFamily: isAr ? "Cairo, Tahoma, Arial, sans-serif" : "Cinzel, Georgia, serif",
 								fontWeight: "700",
-								fontSize: "36",
-								letterSpacing: "14",
-								children: "SANCTUM"
+								fontSize: isAr ? "38" : "36",
+								letterSpacing: isAr ? "0" : "14",
+								children: t.appTitleLower
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("line", {
 								x1: "120",
@@ -55670,35 +56377,35 @@ var TitleScreen = ({ onStartSolo, onOpenLan, onOpenForge, onOpenControls, touchE
 						]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-						className: "mt-3 text-xs font-medium tracking-[0.26em] text-[#d6c2a6] uppercase sm:text-sm",
-						children: "First-Person Spellweaving PvP · Destructible Stone · LAN & Android Ready"
+						className: "mt-3 text-xs font-medium tracking-[0.2em] text-[#d6c2a6] uppercase sm:text-sm",
+						children: t.subtitle
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "pointer-events-auto mt-8 flex flex-wrap items-center justify-center gap-3.5",
+						className: "pointer-events-auto mt-7 flex flex-wrap items-center justify-center gap-3.5",
 						children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 								type: "button",
 								onClick: onStartSolo,
-								className: "group flex items-center gap-2.5 rounded border border-[#f5c778] bg-[#b8471c] px-7 py-3.5 font-display text-sm font-bold tracking-[0.16em] text-[#fff8ee] uppercase shadow-[0_6px_28px_rgba(184,71,28,0.45)] transition-transform hover:scale-[1.02] hover:bg-[#cf5323] active:scale-[0.98]",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Flame, { size: 17 }), "Enter Duel"]
+								className: "group flex items-center gap-2.5 rounded border border-[#f5c778] bg-[#b8471c] px-7 py-3.5 font-display text-sm font-bold tracking-[0.14em] text-[#fff8ee] uppercase shadow-[0_6px_28px_rgba(184,71,28,0.45)] transition-transform hover:scale-[1.02] hover:bg-[#cf5323] active:scale-[0.98]",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Flame, { size: 17 }), t.enterDuel]
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 								type: "button",
 								onClick: onOpenLan,
-								className: "flex items-center gap-2 rounded border border-[#d4a459]/55 bg-[#161124]/92 px-5 py-3.5 font-display text-xs font-bold tracking-[0.15em] text-[#f3e3c6] uppercase transition-colors hover:border-[#f0c77c] hover:bg-[#221a35]",
+								className: "flex items-center gap-2 rounded border border-[#d4a459]/55 bg-[#161124]/92 px-5 py-3.5 font-display text-xs font-bold tracking-[0.12em] text-[#f3e3c6] uppercase transition-colors hover:border-[#f0c77c] hover:bg-[#221a35]",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wifi, {
 									size: 16,
 									className: "text-[#38bdf8]"
-								}), "LAN PvP Arena"]
+								}), t.lanArena]
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 								type: "button",
 								onClick: onOpenForge,
-								className: "flex items-center gap-2 rounded border border-[#d4a459]/55 bg-[#161124]/92 px-5 py-3.5 font-display text-xs font-bold tracking-[0.15em] text-[#f3e3c6] uppercase transition-colors hover:border-[#f0c77c] hover:bg-[#221a35]",
+								className: "flex items-center gap-2 rounded border border-[#d4a459]/55 bg-[#161124]/92 px-5 py-3.5 font-display text-xs font-bold tracking-[0.12em] text-[#f3e3c6] uppercase transition-colors hover:border-[#f0c77c] hover:bg-[#221a35]",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, {
 									size: 16,
 									className: "text-[#eab308]"
-								}), "Grimoire Forge"]
+								}), t.grimoireForge]
 							})
 						]
 					})
@@ -55707,8 +56414,8 @@ var TitleScreen = ({ onStartSolo, onOpenLan, onOpenForge, onOpenControls, touchE
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 				className: "flex justify-center",
 				children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-					className: "rounded border border-[#d4a459]/25 bg-[#100c18]/82 px-4 py-2 text-center text-[11px] tracking-[0.14em] text-[#c8b9a6] uppercase sm:text-xs",
-					children: touchEnabled ? "Drag anywhere to aim · Hold Cast to charge & aim · Tap Controls above to customize layout" : "WASD Move · LMB Cast (Hold Charge) · RMB / F Parry · Shift Blink · 1–3 Spells · Q/E Weave · Esc Pause"
+					className: "rounded border border-[#d4a459]/25 bg-[#100c18]/82 px-4 py-2 text-center text-[11px] tracking-[0.12em] text-[#c8b9a6] uppercase sm:text-xs",
+					children: touchEnabled ? t.touchHint : t.desktopHint
 				})
 			})
 		]
@@ -55775,6 +56482,7 @@ function App() {
 		{ ...DEFAULT_GRIMOIRE[1] },
 		{ ...DEFAULT_GRIMOIRE[2] }
 	]);
+	const [lang, setLang] = (0, import_react.useState)(() => loadLanguage());
 	const [controlsSettings, setControlsSettings] = (0, import_react.useState)(() => loadControlsSettings());
 	const [layoutEditorOpen, setLayoutEditorOpen] = (0, import_react.useState)(false);
 	const [draftSettings, setDraftSettings] = (0, import_react.useState)(() => loadControlsSettings());
@@ -55791,6 +56499,7 @@ function App() {
 		return Boolean(params.get("room"));
 	});
 	const [lanError, setLanError] = (0, import_react.useState)(null);
+	const [localHostAddress, setLocalHostAddress] = (0, import_react.useState)(null);
 	const [muted, setMuted] = (0, import_react.useState)(false);
 	const [touchEnabled, setTouchEnabled] = (0, import_react.useState)(() => {
 		if (typeof window === "undefined") return false;
@@ -55798,6 +56507,9 @@ function App() {
 	});
 	const controlsSettingsRef = (0, import_react.useRef)(controlsSettings);
 	controlsSettingsRef.current = controlsSettings;
+	(0, import_react.useEffect)(() => {
+		applyDocumentLanguage(lang);
+	}, [lang]);
 	(0, import_react.useEffect)(() => {
 		const mountEl = canvasMountRef.current;
 		if (!mountEl) return;
@@ -55823,11 +56535,13 @@ function App() {
 		const initialCfg = controlsSettingsRef.current;
 		engine.setCameraSettings({
 			sensitivity: initialCfg.lookSensitivity,
+			deadzone: initialCfg.lookDeadzone,
 			smoothing: initialCfg.lookSmoothing,
 			invertY: initialCfg.invertY
 		});
 		engineRef.current = engine;
 		return () => {
+			stopNativeLanHost();
 			engine.dispose();
 			engineRef.current = null;
 		};
@@ -55836,6 +56550,7 @@ function App() {
 		const active = layoutEditorOpen ? draftSettings : controlsSettings;
 		engineRef.current?.setCameraSettings({
 			sensitivity: active.lookSensitivity,
+			deadzone: active.lookDeadzone,
 			smoothing: active.lookSmoothing,
 			invertY: active.invertY
 		});
@@ -55844,6 +56559,17 @@ function App() {
 		draftSettings,
 		layoutEditorOpen
 	]);
+	const handleChangeLanguage = (0, import_react.useCallback)((next) => {
+		setLang(next);
+		saveLanguage(next);
+	}, []);
+	const handleToggleLanguage = (0, import_react.useCallback)(() => {
+		setLang((prev) => {
+			const next = prev === "en" ? "ar" : "en";
+			saveLanguage(next);
+			return next;
+		});
+	}, []);
 	const handleToggleMute = (0, import_react.useCallback)(() => {
 		setMuted((prev) => {
 			const next = !prev;
@@ -55897,18 +56623,39 @@ function App() {
 		}
 	}, []);
 	const handleStartSolo = (0, import_react.useCallback)(() => {
+		stopNativeLanHost();
+		setLocalHostAddress(null);
 		setForgeOpen(false);
 		setLanOpen(false);
 		setLayoutEditorOpen(false);
 		engineRef.current?.startSoloMatch();
 	}, []);
 	const handleHostLan = (0, import_react.useCallback)((wizardName, customCode, serverUrl) => {
+		stopNativeLanHost();
+		setLocalHostAddress(null);
 		setLanError(null);
 		engineRef.current?.connectLan("host", wizardName, customCode, serverUrl);
 	}, []);
+	const handleHostOfflineWifi = (0, import_react.useCallback)(async (wizardName) => {
+		setLanError(null);
+		try {
+			const res = await startNativeLanHost(wizardName);
+			setLocalHostAddress(`${res.ip}:${res.port}`);
+			engineRef.current?.connectLan("host", wizardName, res.roomCode, res.wsUrl);
+		} catch {
+			setLanError(STRINGS[lang].hostingStartError);
+		}
+	}, [lang]);
 	const handleJoinLan = (0, import_react.useCallback)((wizardName, code, serverUrl) => {
+		stopNativeLanHost();
+		setLocalHostAddress(null);
 		setLanError(null);
 		engineRef.current?.connectLan("join", wizardName, code, serverUrl);
+	}, []);
+	const handleReturnTitle = (0, import_react.useCallback)(() => {
+		stopNativeLanHost();
+		setLocalHostAddress(null);
+		engineRef.current?.returnToTitle();
 	}, []);
 	const handleSaveGrimoire = (0, import_react.useCallback)((recipes) => {
 		setGrimoire(recipes);
@@ -55933,6 +56680,8 @@ function App() {
 				className: "fixed inset-0 z-0 h-full w-full"
 			}),
 			hud.phase === "title" && !layoutEditorOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(TitleScreen, {
+				lang,
+				onToggleLanguage: handleToggleLanguage,
 				onStartSolo: handleStartSolo,
 				onOpenLan: () => {
 					setLanError(null);
@@ -55949,16 +56698,19 @@ function App() {
 				hud,
 				grimoire,
 				controlsSettings: layoutEditorOpen ? draftSettings : controlsSettings,
+				lang,
+				localHostAddress,
 				layoutEditorOpen,
 				muted,
 				touchEnabled,
+				onToggleLanguage: handleToggleLanguage,
 				onToggleMute: handleToggleMute,
 				onToggleTouch: () => setTouchEnabled((v) => !v),
 				onOpenLayoutEditor: handleOpenLayoutEditor,
 				onPause: () => engineRef.current?.setPaused(true),
 				onResume: () => engineRef.current?.setPaused(false),
 				onRematch: () => engineRef.current?.requestRematch(),
-				onReturnTitle: () => engineRef.current?.returnToTitle(),
+				onReturnTitle: handleReturnTitle,
 				onOpenForge: () => setForgeOpen(true),
 				onSelectSlot: (idx) => engineRef.current?.selectSlot(idx),
 				onCycleWeave: handleCycleWeave,
@@ -55974,6 +56726,7 @@ function App() {
 				hud,
 				grimoire,
 				settings: draftSettings,
+				lang,
 				editMode: true,
 				selectedControl,
 				onSelectControl: setSelectedControl,
@@ -55990,23 +56743,28 @@ function App() {
 			}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LayoutEditorOverlay, {
 				settings: draftSettings,
 				selectedControl,
+				lang,
+				onChangeLanguage: handleChangeLanguage,
 				onChangeSettings: setDraftSettings,
 				onSaveAndClose: handleSaveLayoutEditor,
 				onCancel: handleCancelLayoutEditor
 			})] }),
 			forgeOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(GrimoireForge, {
+				lang,
 				grimoire,
 				onSave: handleSaveGrimoire,
 				onClose: () => setForgeOpen(false)
 			}),
 			lanOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LanLobbyModal, {
+				lang,
 				onHost: handleHostLan,
+				onHostOfflineWifi: (name) => void handleHostOfflineWifi(name),
 				onJoin: handleJoinLan,
 				onClose: () => setLanOpen(false),
 				errorMessage: lanError,
 				initialRoomCode
 			}),
-			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(OfflineIndicator, {})
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(OfflineIndicator, { lang })
 		]
 	});
 }

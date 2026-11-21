@@ -22,6 +22,12 @@
   font-family: "Cinzel", Georgia, serif;
 }
 
+html[lang="ar"] body,
+html[lang="ar"] .font-display {
+  font-family: "Cairo", "Segoe UI", Tahoma, Arial, sans-serif;
+  letter-spacing: 0 !important;
+}
+
 .font-mono-num {
   font-family: "JetBrains Mono", ui-monospace, monospace;
   font-variant-numeric: tabular-nums;

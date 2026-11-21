@@ -172,6 +172,7 @@ export class SanctumEngine {
   private targetYaw = 0;
   private targetPitch = 0;
   private lookSensitivity = 1.05;
+  private lookDeadzone = 2;
   private lookSmoothing = 0.35;
   private invertY = false;
   private playerHeight = 1.72;
@@ -654,10 +655,14 @@ export class SanctumEngine {
 
   public setCameraSettings(opts: {
     sensitivity: number;
+    deadzone?: number;
     smoothing: number;
     invertY: boolean;
   }): void {
-    this.lookSensitivity = THREE.MathUtils.clamp(opts.sensitivity, 0.4, 2.4);
+    this.lookSensitivity = THREE.MathUtils.clamp(opts.sensitivity, 0.2, 3.5);
+    if (typeof opts.deadzone === 'number') {
+      this.lookDeadzone = THREE.MathUtils.clamp(opts.deadzone, 0, 24);
+    }
     this.lookSmoothing = THREE.MathUtils.clamp(opts.smoothing, 0, 1);
     this.invertY = Boolean(opts.invertY);
   }
@@ -671,8 +676,19 @@ export class SanctumEngine {
   public addTouchLook(dx: number, dy: number): void {
     if (this.phase !== 'playing') return;
     // Clamp extreme single-event spikes from palm/multi-touch glitches
-    const cdx = THREE.MathUtils.clamp(dx, -110, 110);
-    const cdy = THREE.MathUtils.clamp(dy, -110, 110);
+    let cdx = THREE.MathUtils.clamp(dx, -110, 110);
+    let cdy = THREE.MathUtils.clamp(dy, -110, 110);
+
+    // Subtle micro-jitter deadzone gate (radial activation deadzone is also handled on pointerdown)
+    const rawMag = Math.hypot(cdx, cdy);
+    const microDeadzone = this.lookDeadzone * 0.14;
+    if (rawMag <= microDeadzone) return;
+    if (microDeadzone > 0 && rawMag > 0) {
+      const scale = (rawMag - microDeadzone) / rawMag;
+      cdx *= scale;
+      cdy *= scale;
+    }
+
     // Subtle precision/flick acceleration curve: fine aim on slow moves, crisp 180 turns on quick swipes
     const mag = Math.hypot(cdx, cdy);
     const accel = 1 + Math.min(0.65, mag * 0.018);

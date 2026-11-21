@@ -17,9 +17,10 @@ export interface ControlPlacement {
 export interface ControlsSettings {
   version: 1;
   placements: Record<ControlSlotId, ControlPlacement>;
-  lookSensitivity: number; // 0.4..2.4 (default 1.0)
+  lookSensitivity: number; // 0.2..3.5 (default 1.05)
+  lookDeadzone: number; // 0..24 px radial threshold (default 2)
   lookSmoothing: number; // 0..1 (0 = raw instant, 0.35 = silky responsive default)
-  hudScale: number; // 0.7..1.2 (default 0.9)
+  hudScale: number; // 0.7..1.2 (default 0.88)
   invertY: boolean;
 }
 
@@ -69,6 +70,7 @@ export const DEFAULT_CONTROLS_SETTINGS: ControlsSettings = {
   version: 1,
   placements: clonePlacements(DEFAULT_PLACEMENTS),
   lookSensitivity: 1.05,
+  lookDeadzone: 2,
   lookSmoothing: 0.35,
   hudScale: 0.88,
   invertY: false,
@@ -139,8 +141,15 @@ export function loadControlsSettings(): ControlsSettings {
         typeof parsed.lookSensitivity === 'number'
           ? parsed.lookSensitivity
           : DEFAULT_CONTROLS_SETTINGS.lookSensitivity,
-        0.4,
-        2.4
+        0.2,
+        3.5
+      ),
+      lookDeadzone: clamp(
+        typeof parsed.lookDeadzone === 'number'
+          ? parsed.lookDeadzone
+          : DEFAULT_CONTROLS_SETTINGS.lookDeadzone,
+        0,
+        24
       ),
       lookSmoothing: clamp(
         typeof parsed.lookSmoothing === 'number'

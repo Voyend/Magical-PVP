@@ -1,3 +1,4 @@
+import dgram from 'dgram';
 import express from 'express';
 import http from 'http';
 import os from 'os';
@@ -11,7 +12,24 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
+const UDP_DISCOVERY_PORT = 41234;
+const UDP_MAGIC = 'SANCTUM_LAN_V1';
 const ROUNDS_TO_WIN = 3;
+
+interface UdpDiscoveredHost {
+  id: string;
+  ip: string;
+  port: number;
+  hostName: string;
+  roomCode: string;
+  players: number;
+  maxPlayers: number;
+  roundNumber: number;
+  lastSeenMs: number;
+}
+
+const discoveredUdpHosts = new Map<string, UdpDiscoveredHost>();
+const IPV4_RE = /^((25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(25[0-5]|2[0-4]\d|[01]?\d\d?)$/;
 
 interface RoomPlayer {
   id: string;
@@ -169,6 +187,12 @@ async function startServer(): Promise<void> {
   });
 
   app.get('/api/lan-info', (_req, res) => {
+    const now = Date.now();
+    for (const [k, h] of discoveredUdpHosts.entries()) {
+      if (now - h.lastSeenMs > 5500) {
+        discoveredUdpHosts.delete(k);
+      }
+    }
     const summary = Array.from(rooms.values())
       .filter((r) => r.players.size > 0)
       .map((r) => ({
@@ -182,6 +206,7 @@ async function startServer(): Promise<void> {
       port: PORT,
       addresses: getLanAddresses(),
       rooms: summary,
+      udpHosts: Array.from(discoveredUdpHosts.values()),
     });
   });
 
@@ -458,7 +483,110 @@ async function startServer(): Promise<void> {
 
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Shattered Sanctum server listening on http://0.0.0.0:${PORT}`);
+    startUdpLanServices();
   });
+}
+
+function startUdpLanServices(): void {
+  // 1. UDP listener for discovering nearby Android/PC Wi-Fi hosts
+  try {
+    const listener = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+    listener.on('error', () => {
+      try {
+        listener.close();
+      } catch {
+        // ignore
+      }
+    });
+    listener.on('message', (msg, rinfo) => {
+      if (msg.length > 1024) return;
+      try {
+        const parsed = JSON.parse(msg.toString('utf8')) as Record<string, unknown>;
+        if (parsed.magic !== UDP_MAGIC) return;
+        const ip = IPV4_RE.test(rinfo.address) ? rinfo.address : String(parsed.ip ?? '');
+        if (!IPV4_RE.test(ip) || ip === '127.0.0.1' || ip === '0.0.0.0') return;
+        const port = Number(parsed.port);
+        if (!Number.isInteger(port) || port < 1024 || port > 65535) return;
+        const roomCode = String(parsed.roomCode ?? '')
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z0-9]/g, '')
+          .slice(0, 6);
+        const hostName =
+          String(parsed.hostName ?? 'Archmage')
+            .trim()
+            .replace(/[\r\n\t]/g, '')
+            .slice(0, 18) || 'Archmage';
+        const key = `${ip}:${port}:${roomCode}`;
+        if (!discoveredUdpHosts.has(key) && discoveredUdpHosts.size >= 32) return;
+        discoveredUdpHosts.set(key, {
+          id: key,
+          ip,
+          port,
+          hostName,
+          roomCode,
+          players: Math.max(0, Math.min(2, Number(parsed.players ?? 1))),
+          maxPlayers: Math.max(2, Math.min(4, Number(parsed.maxPlayers ?? 2))),
+          roundNumber: Math.max(1, Math.min(99, Number(parsed.roundNumber ?? 1))),
+          lastSeenMs: Date.now(),
+        });
+      } catch {
+        // ignore malformed packets
+      }
+    });
+    listener.bind(UDP_DISCOVERY_PORT, () => {
+      try {
+        listener.setBroadcast(true);
+      } catch {
+        // ignore
+      }
+    });
+  } catch {
+    // UDP discovery disabled in restricted environments
+  }
+
+  // 2. UDP broadcaster announcing open rooms on this server to local Wi-Fi peers
+  try {
+    const sender = dgram.createSocket('udp4');
+    sender.on('error', () => {
+      // ignore broadcast errors in cloud containers
+    });
+    sender.bind(() => {
+      try {
+        sender.setBroadcast(true);
+      } catch {
+        // ignore
+      }
+    });
+    setInterval(() => {
+      const addresses = getLanAddresses();
+      const primaryIp = addresses[0];
+      if (!primaryIp) return;
+      for (const r of rooms.values()) {
+        if (r.players.size <= 0) continue;
+        const payload = Buffer.from(
+          JSON.stringify({
+            magic: UDP_MAGIC,
+            hostName: r.hostName,
+            roomCode: r.code,
+            ip: primaryIp,
+            port: PORT,
+            players: r.players.size,
+            maxPlayers: 2,
+            roundNumber: r.roundNumber,
+          }),
+          'utf8'
+        );
+        try {
+          sender.send(payload, 0, payload.length, UDP_DISCOVERY_PORT, '255.255.255.255');
+        } catch {
+          // ignore
+        }
+      }
+    }, 1000).unref();
+  } catch {
+    // ignore
+  }
 }
 
 startServer().catch((err) => {

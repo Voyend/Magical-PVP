@@ -1,10 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Shield, Wind, ArrowUp, Flame, Move } from 'lucide-react';
-import {
-  CONTROL_LABELS,
-  ControlSlotId,
-  ControlsSettings,
-} from '../game/controlsLayout';
+import { ControlSlotId, ControlsSettings } from '../game/controlsLayout';
+import { CONTROL_LABELS_I18N, Language, STRINGS } from '../game/i18n';
 import { computeSpell } from '../game/spells';
 import { HudSnapshot, SpellRecipe } from '../game/types';
 import { RuneIcon } from './RuneIcon';
@@ -13,6 +10,7 @@ interface AndroidTouchOverlayProps {
   hud: HudSnapshot;
   grimoire: [SpellRecipe, SpellRecipe, SpellRecipe];
   settings: ControlsSettings;
+  lang: Language;
   editMode?: boolean;
   selectedControl?: ControlSlotId;
   onSelectControl?: (id: ControlSlotId) => void;
@@ -32,6 +30,7 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
   hud,
   grimoire,
   settings,
+  lang,
   editMode = false,
   selectedControl = 'cast',
   onSelectControl,
@@ -46,6 +45,9 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
   onSelectSlot,
   onCycleWeave,
 }) => {
+  const t = STRINGS[lang];
+  const controlLabels = CONTROL_LABELS_I18N[lang];
+
   // Refs for zero-React-re-render 60/120Hz touch joystick & camera look
   const lookSurfaceRef = useRef<HTMLDivElement | null>(null);
   const joyBaseRef = useRef<HTMLDivElement | null>(null);
@@ -54,11 +56,15 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
   const joyPointerId = useRef<number | null>(null);
   const joyOrigin = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const lookPointerId = useRef<number | null>(null);
+  const lookOrigin = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const lookLast = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const lookEngaged = useRef<boolean>(false);
 
-  // Cast button can ALSO drag-aim while holding to charge!
+  // Cast button can ALSO drag-aim while holding to charge (with radial deadzone)
   const castPointerId = useRef<number | null>(null);
+  const castOrigin = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const castLast = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const castEngaged = useRef<boolean>(false);
 
   // Edit mode drag tracking
   const dragControlRef = useRef<{
@@ -66,15 +72,17 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
     pointerId: number;
   } | null>(null);
 
-  // Keep latest callbacks in refs so native DOM listeners never churn
+  // Keep latest callbacks & deadzone in refs so native DOM listeners never churn
   const onLookRef = useRef(onLook);
   const onMoveRef = useRef(onMove);
   const editModeRef = useRef(editMode);
+  const deadzoneRef = useRef(settings.lookDeadzone);
   onLookRef.current = onLook;
   onMoveRef.current = onMove;
   editModeRef.current = editMode;
+  deadzoneRef.current = settings.lookDeadzone;
 
-  // Native PointerEvents on look surface with getCoalescedEvents() for silky-smooth Android camera aim
+  // Native PointerEvents on look surface with getCoalescedEvents() + radial touch-down deadzone
   useEffect(() => {
     const el = lookSurfaceRef.current;
     if (!el) return;
@@ -84,22 +92,37 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
       if (lookPointerId.current !== null) return;
       el.setPointerCapture(e.pointerId);
       lookPointerId.current = e.pointerId;
+      lookOrigin.current = { x: e.clientX, y: e.clientY };
       lookLast.current = { x: e.clientX, y: e.clientY };
+      lookEngaged.current = deadzoneRef.current <= 0;
     };
 
     const handleMove = (e: PointerEvent) => {
       if (editModeRef.current) return;
       if (lookPointerId.current !== e.pointerId) return;
 
-      // Read high-frequency coalesced samples on Android Chrome/WebView for butter-smooth rotation
       const events =
         typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
       const list = events.length > 0 ? events : [e];
+      const dz = deadzoneRef.current;
 
       let totalDx = 0;
       let totalDy = 0;
       for (let i = 0; i < list.length; i++) {
         const pt = list[i];
+        if (!lookEngaged.current) {
+          const distFromOrigin = Math.hypot(
+            pt.clientX - lookOrigin.current.x,
+            pt.clientY - lookOrigin.current.y
+          );
+          if (distFromOrigin < dz) {
+            continue;
+          }
+          // Crossed radial deadzone: engage smoothly from this point without jumping
+          lookEngaged.current = true;
+          lookLast.current = { x: pt.clientX, y: pt.clientY };
+          continue;
+        }
         totalDx += pt.clientX - lookLast.current.x;
         totalDy += pt.clientY - lookLast.current.y;
         lookLast.current.x = pt.clientX;
@@ -114,6 +137,7 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
     const handleUp = (e: PointerEvent) => {
       if (lookPointerId.current !== e.pointerId) return;
       lookPointerId.current = null;
+      lookEngaged.current = false;
     };
 
     el.addEventListener('pointerdown', handleDown);
@@ -146,7 +170,6 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
       if (joyKnobRef.current) {
         joyKnobRef.current.style.transform = `translate3d(${ox}px, ${oy}px, 0)`;
       }
-      // Subtle 10% deadzone so resting thumb doesn't drift
       const norm = clamped / maxRadius;
       if (norm < 0.1) {
         onMoveRef.current(0, 0);
@@ -203,6 +226,8 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
       joyPointerId.current = null;
       lookPointerId.current = null;
       castPointerId.current = null;
+      lookEngaged.current = false;
+      castEngaged.current = false;
       onMove(0, 0);
       if (joyKnobRef.current) {
         joyKnobRef.current.style.transform = 'translate3d(0px, 0px, 0)';
@@ -259,18 +284,20 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
     const isSel = selectedControl === id;
     return (
       <div
+        dir={lang === 'ar' ? 'rtl' : 'ltr'}
         className={`pointer-events-none absolute -top-5 left-1/2 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[9px] font-bold tracking-wider uppercase ${
           isSel ? 'bg-[#e4b464] text-[#140f1e]' : 'bg-[#141020]/90 text-[#e7dccb]'
         }`}
       >
         <Move size={9} />
-        {CONTROL_LABELS[id]}
+        {controlLabels[id]}
       </div>
     );
   };
 
   return (
     <div
+      dir="ltr"
       className={`pointer-events-none fixed inset-0 select-none ${
         editMode ? 'z-40' : 'z-20'
       }`}
@@ -300,7 +327,7 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
         />
       </div>
 
-      {/* 2. CAST / CHARGE BUTTON (supports drag-aim while holding to charge!) */}
+      {/* 2. CAST / CHARGE BUTTON (supports drag-aim while holding to charge with deadzone!) */}
       <button
         type="button"
         style={wrapStyle('cast')}
@@ -312,7 +339,9 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
           e.stopPropagation();
           e.currentTarget.setPointerCapture(e.pointerId);
           castPointerId.current = e.pointerId;
+          castOrigin.current = { x: e.clientX, y: e.clientY };
           castLast.current = { x: e.clientX, y: e.clientY };
+          castEngaged.current = settings.lookDeadzone <= 0;
           onCastStart();
         }}
         onPointerMove={(e) => {
@@ -327,13 +356,25 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
               ? native.getCoalescedEvents()
               : [native];
           const list = coalesced.length > 0 ? coalesced : [native];
+          const dz = Math.max(settings.lookDeadzone, 3);
           let dx = 0;
           let dy = 0;
           for (let i = 0; i < list.length; i++) {
-            dx += list[i].clientX - castLast.current.x;
-            dy += list[i].clientY - castLast.current.y;
-            castLast.current.x = list[i].clientX;
-            castLast.current.y = list[i].clientY;
+            const pt = list[i];
+            if (!castEngaged.current) {
+              const dist = Math.hypot(
+                pt.clientX - castOrigin.current.x,
+                pt.clientY - castOrigin.current.y
+              );
+              if (dist < dz) continue;
+              castEngaged.current = true;
+              castLast.current = { x: pt.clientX, y: pt.clientY };
+              continue;
+            }
+            dx += pt.clientX - castLast.current.x;
+            dy += pt.clientY - castLast.current.y;
+            castLast.current.x = pt.clientX;
+            castLast.current.y = pt.clientY;
           }
           if (dx !== 0 || dy !== 0) {
             onLook(dx, dy);
@@ -347,6 +388,7 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
           if (castPointerId.current !== e.pointerId) return;
           e.stopPropagation();
           castPointerId.current = null;
+          castEngaged.current = false;
           onCastRelease();
         }}
         onPointerCancel={(e) => {
@@ -356,15 +398,16 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
           }
           if (castPointerId.current !== e.pointerId) return;
           castPointerId.current = null;
+          castEngaged.current = false;
           onCastRelease();
         }}
         className={`pointer-events-auto fixed flex h-[74px] w-[74px] touch-none flex-col items-center justify-center rounded-full border-2 border-[#f5c778] bg-[#b8471c]/90 text-white shadow-[0_4px_18px_rgba(184,71,28,0.5)] ${editRingClass('cast')}`}
-        aria-label="Cast Spell"
+        aria-label={controlLabels.cast}
       >
         {renderEditTag('cast')}
         <Flame size={23} />
         <span className="font-display mt-0.5 text-[9px] font-bold tracking-wider uppercase">
-          CAST
+          {t.castLabel}
         </span>
       </button>
 
@@ -390,12 +433,12 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
             ? 'border-white/20 bg-[#141020]/70 text-[#8c7f72]'
             : 'border-[#38bdf8] bg-[#10253a]/90 text-[#bae6fd]'
         } ${editRingClass('ward')}`}
-        aria-label="Parry Ward"
+        aria-label={controlLabels.ward}
       >
         {renderEditTag('ward')}
         <Shield size={18} />
         <span className="font-mono-num mt-0.5">
-          {hud.wardCooldown > 0 ? hud.wardCooldown.toFixed(1) : 'PARRY'}
+          {hud.wardCooldown > 0 ? hud.wardCooldown.toFixed(1) : t.parryLabel}
         </span>
       </button>
 
@@ -419,7 +462,7 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
             ? 'border-white/20 bg-[#141020]/70 text-[#8c7f72]'
             : 'border-[#c084fc] bg-[#25163a]/90 text-[#e9d5ff]'
         } ${editRingClass('blink')}`}
-        aria-label="Blink Dash"
+        aria-label={controlLabels.blink}
       >
         {renderEditTag('blink')}
         <Wind size={17} />
@@ -446,7 +489,7 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
         onPointerUp={(e) => endEditDrag('jump', e)}
         onPointerCancel={(e) => endEditDrag('jump', e)}
         className={`pointer-events-auto fixed flex h-[52px] w-[52px] touch-none items-center justify-center rounded-full border border-[#d4a459]/55 bg-[#161124]/85 text-[#f3e3c6] ${editRingClass('jump')}`}
-        aria-label="Jump"
+        aria-label={controlLabels.jump}
       >
         {renderEditTag('jump')}
         <ArrowUp size={19} />
