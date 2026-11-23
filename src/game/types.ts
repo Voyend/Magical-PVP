@@ -10,6 +10,8 @@ export type LanMatchMode = 'ffa' | 'teams';
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
+export type CameraPerspective = 'first' | 'third';
+
 export type PowerUpKind = 'overdrive' | 'aegis' | 'aether' | 'zephyr';
 
 export type ArenaEventKind =
@@ -139,12 +141,29 @@ export interface HudRosterEntry {
   isHost: boolean;
 }
 
+export interface PlayerMatchStats {
+  id: string;
+  name: string;
+  slotIndex: number;
+  team: 0 | 1;
+  isSelf: boolean;
+  roundsWon: number;
+  kills: number;
+  shotsFired: number;
+  shotsHit: number;
+  accuracy: number; // 0..100 integer
+  blocksDestroyed: number;
+  parries: number;
+  damageDealt: number;
+}
+
 export interface HudSnapshot {
   phase: GamePhase;
   mode: GameMode;
   arenaId: ArenaId;
   lanMode: LanMatchMode;
   eventsEnabled: boolean;
+  cameraPerspective: CameraPerspective;
   hp: number;
   maxHp: number;
   shield: number;
@@ -162,6 +181,7 @@ export interface HudSnapshot {
   rivalRounds: number;
   teamRounds: [number, number];
   roster: HudRosterEntry[];
+  matchStats: PlayerMatchStats[];
   roundNumber: number;
   roundsToWin: number;
   roundTimer: number;
@@ -172,6 +192,10 @@ export interface HudSnapshot {
   wardMaxCooldown: number;
   blinkCooldown: number;
   blinkMaxCooldown: number;
+  skill1Cooldown: number;
+  skill1MaxCooldown: number;
+  skill2Cooldown: number;
+  skill2MaxCooldown: number;
   slotCooldowns: [number, number, number];
   slotMaxCooldowns: [number, number, number];
   weaveRunes: [RuneType, RuneType];
@@ -245,5 +269,10 @@ export interface RemoteWizardState {
   activeRune: RuneType;
   roundsWon: number;
   kills: number;
+  shotsFired?: number;
+  shotsHit?: number;
+  blocksDestroyed?: number;
+  parries?: number;
+  damageDealt?: number;
   isHost?: boolean;
 }

@@ -212,8 +212,46 @@ export const LayoutEditorOverlay: React.FC<LayoutEditorOverlayProps> = ({
             </div>
           </div>
         ) : (
-          /* Tab 2: Camera, Gyro, Haptics, Graphics Preset & Language */
+          /* Tab 2: Camera, View Perspective, Gyro, Haptics, Graphics Preset & Language */
           <div className="grid max-h-[60vh] gap-2 overflow-y-auto border-t border-white/10 pt-2 sm:grid-cols-2">
+            <div className="flex items-center justify-between rounded border border-white/10 bg-[#1a1428] px-2.5 py-1 text-[11px] sm:col-span-2">
+              <span className="text-[#c7b7a3]">{t.cameraViewLabel}</span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeSettings({
+                      ...settings,
+                      cameraPerspective: 'first',
+                    })
+                  }
+                  className={`rounded px-2.5 py-0.5 text-[10px] font-bold ${
+                    settings.cameraPerspective === 'first'
+                      ? 'bg-[#e4b464] text-[#140f1e]'
+                      : 'bg-[#120e1c] text-[#bfb09d] hover:text-white'
+                  }`}
+                >
+                  {t.firstPerson}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeSettings({
+                      ...settings,
+                      cameraPerspective: 'third',
+                    })
+                  }
+                  className={`rounded px-2.5 py-0.5 text-[10px] font-bold ${
+                    settings.cameraPerspective === 'third'
+                      ? 'bg-[#e4b464] text-[#140f1e]'
+                      : 'bg-[#120e1c] text-[#bfb09d] hover:text-white'
+                  }`}
+                >
+                  {t.thirdPerson}
+                </button>
+              </div>
+            </div>
+
             <label className="flex items-center gap-2 text-[11px]">
               <span className="w-28 shrink-0 text-[#c7b7a3]">{t.cameraSensitivity}</span>
               <input

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef } from 'react';
-import { Shield, Wind, ArrowUp, Flame, Move } from 'lucide-react';
+import { Shield, Wind, ArrowUp, Flame, Move, Sparkles, ShieldPlus } from 'lucide-react';
 import { ControlSlotId, ControlsSettings } from '../game/controlsLayout';
 import { CONTROL_LABELS_I18N, Language, STRINGS } from '../game/i18n';
 import { computeSpell } from '../game/spells';
@@ -22,6 +22,8 @@ interface AndroidTouchOverlayProps {
   onWard: () => void;
   onBlink: () => void;
   onJump: () => void;
+  onSkill1: () => void;
+  onSkill2: () => void;
   onSelectSlot: (idx: number) => void;
   onCycleWeave: (hand: 'left' | 'right') => void;
 }
@@ -42,6 +44,8 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
   onWard,
   onBlink,
   onJump,
+  onSkill1,
+  onSkill2,
   onSelectSlot,
   onCycleWeave,
 }) => {
@@ -629,6 +633,106 @@ export const AndroidTouchOverlay: React.FC<AndroidTouchOverlayProps> = ({
       >
         {renderEditTag('jump')}
         <ArrowUp size={19} className="pointer-events-none" />
+      </button>
+
+      {/* 5B. SKILL 1 — STARFALL VOLLEY BUTTON */}
+      <button
+        type="button"
+        style={wrapStyle('skill1')}
+        onPointerDown={(e) => {
+          if (editMode) {
+            startEditDrag('skill1', e);
+            return;
+          }
+          claimButtonPointer(e);
+          onSkill1();
+        }}
+        onPointerMove={(e) => {
+          if (editMode) {
+            moveEditDrag('skill1', e);
+            return;
+          }
+          e.stopPropagation();
+        }}
+        onPointerUp={(e) => {
+          if (editMode) {
+            endEditDrag('skill1', e);
+            return;
+          }
+          releaseButtonPointer(e);
+        }}
+        onPointerCancel={(e) => {
+          if (editMode) {
+            endEditDrag('skill1', e);
+            return;
+          }
+          releaseButtonPointer(e);
+        }}
+        onLostPointerCapture={(e) => {
+          if (!editMode) releaseButtonPointer(e);
+        }}
+        className={`pointer-events-auto fixed flex h-[54px] w-[54px] touch-none flex-col items-center justify-center rounded-full border-2 text-[8px] font-bold uppercase ${
+          hud.skill1Cooldown > 0
+            ? 'border-white/20 bg-[#141020]/70 text-[#8c7f72]'
+            : 'border-[#f59e0b] bg-[#2f1d0b]/90 text-[#fde68a]'
+        } ${editRingClass('skill1')}`}
+        aria-label={controlLabels.skill1}
+      >
+        {renderEditTag('skill1')}
+        <Sparkles size={16} className="pointer-events-none" />
+        <span className="pointer-events-none font-mono-num mt-0.5">
+          {hud.skill1Cooldown > 0 ? hud.skill1Cooldown.toFixed(1) : t.skill1Short}
+        </span>
+      </button>
+
+      {/* 5C. SKILL 2 — RUNIC BULWARK BUTTON */}
+      <button
+        type="button"
+        style={wrapStyle('skill2')}
+        onPointerDown={(e) => {
+          if (editMode) {
+            startEditDrag('skill2', e);
+            return;
+          }
+          claimButtonPointer(e);
+          onSkill2();
+        }}
+        onPointerMove={(e) => {
+          if (editMode) {
+            moveEditDrag('skill2', e);
+            return;
+          }
+          e.stopPropagation();
+        }}
+        onPointerUp={(e) => {
+          if (editMode) {
+            endEditDrag('skill2', e);
+            return;
+          }
+          releaseButtonPointer(e);
+        }}
+        onPointerCancel={(e) => {
+          if (editMode) {
+            endEditDrag('skill2', e);
+            return;
+          }
+          releaseButtonPointer(e);
+        }}
+        onLostPointerCapture={(e) => {
+          if (!editMode) releaseButtonPointer(e);
+        }}
+        className={`pointer-events-auto fixed flex h-[54px] w-[54px] touch-none flex-col items-center justify-center rounded-full border-2 text-[8px] font-bold uppercase ${
+          hud.skill2Cooldown > 0
+            ? 'border-white/20 bg-[#141020]/70 text-[#8c7f72]'
+            : 'border-[#22d3ee] bg-[#0c2736]/90 text-[#a5f3fc]'
+        } ${editRingClass('skill2')}`}
+        aria-label={controlLabels.skill2}
+      >
+        {renderEditTag('skill2')}
+        <ShieldPlus size={16} className="pointer-events-none" />
+        <span className="pointer-events-none font-mono-num mt-0.5">
+          {hud.skill2Cooldown > 0 ? hud.skill2Cooldown.toFixed(1) : t.skill2Short}
+        </span>
       </button>
 
       {/* 6. COMPACT MOVABLE 3-SPELL QUICK BAR */}

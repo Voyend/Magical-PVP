@@ -39,6 +39,7 @@ const INITIAL_HUD: HudSnapshot = {
   arenaId: 'sanctum',
   lanMode: 'ffa',
   eventsEnabled: true,
+  cameraPerspective: 'first',
   hp: 100,
   maxHp: 100,
   shield: 0,
@@ -56,6 +57,7 @@ const INITIAL_HUD: HudSnapshot = {
   rivalRounds: 0,
   teamRounds: [0, 0],
   roster: [],
+  matchStats: [],
   roundNumber: 1,
   roundsToWin: 3,
   roundTimer: 120,
@@ -66,6 +68,10 @@ const INITIAL_HUD: HudSnapshot = {
   wardMaxCooldown: 2,
   blinkCooldown: 0,
   blinkMaxCooldown: 2.5,
+  skill1Cooldown: 0,
+  skill1MaxCooldown: 7.5,
+  skill2Cooldown: 0,
+  skill2MaxCooldown: 11,
   slotCooldowns: [0, 0, 0],
   slotMaxCooldowns: [1, 1, 1],
   weaveRunes: [DEFAULT_GRIMOIRE[0].runeA, DEFAULT_GRIMOIRE[0].runeB],
@@ -179,6 +185,7 @@ export default function App() {
       deadzone: initialCfg.lookDeadzone,
       smoothing: initialCfg.lookSmoothing,
       invertY: initialCfg.invertY,
+      perspective: initialCfg.cameraPerspective,
     });
     engine.setDeviceSettings({
       hapticsEnabled: initialCfg.hapticsEnabled,
@@ -203,6 +210,7 @@ export default function App() {
       deadzone: active.lookDeadzone,
       smoothing: active.lookSmoothing,
       invertY: active.invertY,
+      perspective: active.cameraPerspective,
     });
     engineRef.current?.setDeviceSettings({
       hapticsEnabled: active.hapticsEnabled,
@@ -211,6 +219,16 @@ export default function App() {
       graphicsQuality: active.graphicsQuality,
     });
   }, [controlsSettings, draftSettings, layoutEditorOpen]);
+
+  const handleToggleCameraPerspective = useCallback(() => {
+    setControlsSettings((prev) => {
+      const nextPersp = prev.cameraPerspective === 'third' ? 'first' : 'third';
+      const next: ControlsSettings = { ...prev, cameraPerspective: nextPersp };
+      saveControlsSettings(next);
+      engineRef.current?.setCameraPerspective(nextPersp);
+      return next;
+    });
+  }, []);
 
   const handleSelectArena = useCallback((arenaId: ArenaId) => {
     setSelectedArenaId(arenaId);
@@ -421,6 +439,7 @@ export default function App() {
           onToggleLanguage={handleToggleLanguage}
           onToggleMute={handleToggleMute}
           onToggleTouch={() => setTouchEnabled((v) => !v)}
+          onToggleCameraPerspective={handleToggleCameraPerspective}
           onOpenLayoutEditor={handleOpenLayoutEditor}
           onPause={() => engineRef.current?.setPaused(true)}
           onResume={() => engineRef.current?.setPaused(false)}
@@ -438,6 +457,8 @@ export default function App() {
           onWard={() => engineRef.current?.triggerWard()}
           onBlink={() => engineRef.current?.triggerBlink()}
           onJump={() => engineRef.current?.triggerJump()}
+          onSkill1={() => engineRef.current?.triggerSkillVolley()}
+          onSkill2={() => engineRef.current?.triggerSkillBulwark()}
         />
       )}
 
@@ -460,6 +481,8 @@ export default function App() {
             onWard={() => {}}
             onBlink={() => {}}
             onJump={() => {}}
+            onSkill1={() => {}}
+            onSkill2={() => {}}
             onSelectSlot={() => {}}
             onCycleWeave={() => {}}
           />

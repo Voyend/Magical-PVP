@@ -6,8 +6,8 @@ import {
   Smartphone,
   Sliders,
   Shield,
+  ShieldPlus,
   Wind,
-  RotateCcw,
   Home,
   Sparkles,
   Wifi,
@@ -16,6 +16,7 @@ import {
   Languages,
   Zap,
   Eye,
+  Camera,
   ArrowLeftRight,
   Flame,
 } from 'lucide-react';
@@ -33,6 +34,7 @@ import { computeSpell } from '../game/spells';
 import { ArenaId, HudSnapshot, LanMatchMode, SpellRecipe } from '../game/types';
 import { RuneIcon } from './RuneIcon';
 import { AndroidTouchOverlay } from './AndroidTouchOverlay';
+import { MatchResultsModal } from './MatchResultsModal';
 
 interface GameHudProps {
   hud: HudSnapshot;
@@ -46,6 +48,7 @@ interface GameHudProps {
   onToggleLanguage: () => void;
   onToggleMute: () => void;
   onToggleTouch: () => void;
+  onToggleCameraPerspective: () => void;
   onOpenLayoutEditor: () => void;
   onPause: () => void;
   onResume: () => void;
@@ -67,6 +70,8 @@ interface GameHudProps {
   onWard: () => void;
   onBlink: () => void;
   onJump: () => void;
+  onSkill1: () => void;
+  onSkill2: () => void;
 }
 
 export const GameHud: React.FC<GameHudProps> = ({
@@ -81,6 +86,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onToggleLanguage,
   onToggleMute,
   onToggleTouch,
+  onToggleCameraPerspective,
   onOpenLayoutEditor,
   onPause,
   onResume,
@@ -98,6 +104,8 @@ export const GameHud: React.FC<GameHudProps> = ({
   onWard,
   onBlink,
   onJump,
+  onSkill1,
+  onSkill2,
 }) => {
   const t = STRINGS[lang];
   const runeLabels = RUNE_LABELS_I18N[lang];
@@ -178,6 +186,8 @@ export const GameHud: React.FC<GameHudProps> = ({
           onWard={onWard}
           onBlink={onBlink}
           onJump={onJump}
+          onSkill1={onSkill1}
+          onSkill2={onSkill2}
           onSelectSlot={onSelectSlot}
           onCycleWeave={onCycleWeave}
         />
@@ -468,6 +478,20 @@ export const GameHud: React.FC<GameHudProps> = ({
                 <span className="hidden sm:inline">{t.swapTeam}</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={onToggleCameraPerspective}
+              title={t.toggleViewTitle}
+              className={`flex items-center justify-center gap-1 rounded border border-[#d4a459]/40 bg-[#120e1c]/82 px-2 text-[10px] font-bold tracking-wider text-[#f3e3c6] transition-colors hover:border-[#f0c77c] hover:text-white ${
+                touchEnabled ? 'h-8' : 'h-9'
+              }`}
+              aria-label={t.toggleViewTitle}
+            >
+              <Camera size={13} className="text-[#f5c778]" />
+              <span className="font-mono-num">
+                {hud.cameraPerspective === 'third' ? t.view3pShort : t.view1pShort}
+              </span>
+            </button>
             {!touchEnabled && (
               <button
                 type="button"
@@ -686,9 +710,9 @@ export const GameHud: React.FC<GameHudProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 pt-0.5">
+            <div className="pointer-events-auto grid grid-cols-2 gap-1.5 pt-0.5">
               <div
-                className={`flex items-center gap-1.5 rounded border px-2 py-1 text-[10px] font-bold uppercase ${
+                className={`flex items-center justify-between gap-1.5 rounded border px-2 py-1 text-[10px] font-bold uppercase ${
                   hud.wardActive
                     ? 'border-[#facc15] bg-[#36290a] text-[#fef08a]'
                     : hud.wardCooldown > 0
@@ -696,26 +720,66 @@ export const GameHud: React.FC<GameHudProps> = ({
                     : 'border-[#38bdf8]/50 bg-[#0f2236] text-[#bae6fd]'
                 }`}
               >
-                <Shield size={12} />
-                <span>{t.rmbParry}</span>
+                <span className="flex items-center gap-1">
+                  <Shield size={11} />
+                  <span>{t.rmbParry}</span>
+                </span>
                 {hud.wardCooldown > 0 && (
                   <span className="font-mono-num">{hud.wardCooldown.toFixed(1)}s</span>
                 )}
               </div>
 
               <div
-                className={`flex items-center gap-1.5 rounded border px-2 py-1 text-[10px] font-bold uppercase ${
+                className={`flex items-center justify-between gap-1.5 rounded border px-2 py-1 text-[10px] font-bold uppercase ${
                   hud.blinkCooldown > 0
                     ? 'border-white/10 bg-[#1a1526] text-[#7f7367]'
                     : 'border-[#c084fc]/50 bg-[#231538] text-[#e9d5ff]'
                 }`}
               >
-                <Wind size={12} />
-                <span>{t.shiftBlink}</span>
+                <span className="flex items-center gap-1">
+                  <Wind size={11} />
+                  <span>{t.shiftBlink}</span>
+                </span>
                 {hud.blinkCooldown > 0 && (
                   <span className="font-mono-num">{hud.blinkCooldown.toFixed(1)}s</span>
                 )}
               </div>
+
+              <button
+                type="button"
+                onClick={onSkill1}
+                className={`flex items-center justify-between gap-1.5 rounded border px-2 py-1 text-[10px] font-bold uppercase ${
+                  hud.skill1Cooldown > 0
+                    ? 'border-white/10 bg-[#1a1526] text-[#7f7367]'
+                    : 'border-[#f59e0b]/60 bg-[#2c1b0b] text-[#fde68a] hover:border-[#facc15]'
+                }`}
+              >
+                <span className="flex items-center gap-1">
+                  <Sparkles size={11} />
+                  <span>{t.skill1Key}</span>
+                </span>
+                {hud.skill1Cooldown > 0 && (
+                  <span className="font-mono-num">{hud.skill1Cooldown.toFixed(1)}s</span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={onSkill2}
+                className={`flex items-center justify-between gap-1.5 rounded border px-2 py-1 text-[10px] font-bold uppercase ${
+                  hud.skill2Cooldown > 0
+                    ? 'border-white/10 bg-[#1a1526] text-[#7f7367]'
+                    : 'border-[#22d3ee]/60 bg-[#0c2635] text-[#a5f3fc] hover:border-[#67e8f9]'
+                }`}
+              >
+                <span className="flex items-center gap-1">
+                  <ShieldPlus size={11} />
+                  <span>{t.skill2Key}</span>
+                </span>
+                {hud.skill2Cooldown > 0 && (
+                  <span className="font-mono-num">{hud.skill2Cooldown.toFixed(1)}s</span>
+                )}
+              </button>
             </div>
           </div>
 
@@ -955,69 +1019,14 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
-      {/* MATCH OVER MODAL */}
+      {/* POST-MATCH RESULTS MODAL */}
       {hud.phase === 'match_over' && !layoutEditorOpen && (
-        <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-[#090710]/82 p-4">
-          <div className="w-full max-w-md rounded-lg border border-[#e4b464]/65 bg-[#141020] p-7 text-center shadow-2xl">
-            <div className="text-xs font-semibold tracking-[0.2em] text-[#b4a490] uppercase">
-              {hud.mode === 'lan' ? t.lanMatchComplete : t.duelComplete}
-            </div>
-            <h2
-              className={`mt-2 font-display text-3xl font-extrabold tracking-[0.12em] uppercase ${
-                hud.matchWinner === 'player' ? 'text-[#f7cf86]' : 'text-[#fb7185]'
-              }`}
-            >
-              {hud.matchWinnerLabel && hud.mode === 'lan'
-                ? t.matchChampion.replace('{name}', hud.matchWinnerLabel)
-                : hud.matchWinner === 'player'
-                ? t.archmageVictorious
-                : t.defeated}
-            </h2>
-            <div className="font-mono-num mt-3 text-lg font-bold text-white">
-              {isTeams
-                ? `${t.teamSolarShort} ${hud.teamRounds[0]} — ${hud.teamRounds[1]} ${t.teamAstralShort}`
-                : `${hud.playerRounds} — ${hud.rivalRounds}`}
-            </div>
-
-            <div className="mt-5 grid grid-cols-2 gap-2.5 text-start">
-              <div className="rounded border border-white/10 bg-[#1c162b] px-3 py-2.5">
-                <div className="text-[10px] tracking-wider text-[#b4a490] uppercase">
-                  {t.perfectParries}
-                </div>
-                <div className="font-mono-num mt-0.5 text-lg font-bold text-[#facc15]">
-                  {hud.parryCount}
-                </div>
-              </div>
-              <div className="rounded border border-white/10 bg-[#1c162b] px-3 py-2.5">
-                <div className="text-[10px] tracking-wider text-[#b4a490] uppercase">
-                  {t.stoneShattered}
-                </div>
-                <div className="font-mono-num mt-0.5 text-lg font-bold text-[#ff8652]">
-                  {hud.blocksDestroyed}
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
-              <button
-                type="button"
-                onClick={onRematch}
-                className="flex flex-1 items-center justify-center gap-2 rounded border border-[#f5c778] bg-[#b8471c] py-3 font-display text-xs font-bold tracking-[0.14em] text-white uppercase hover:bg-[#cf5323]"
-              >
-                <RotateCcw size={15} />
-                {t.rematch}
-              </button>
-              <button
-                type="button"
-                onClick={onReturnTitle}
-                className="flex flex-1 items-center justify-center gap-2 rounded border border-[#d4a459]/40 bg-[#1e1730] py-3 font-display text-xs font-bold tracking-[0.12em] text-[#f3e3c6] uppercase hover:border-[#f0c77c]"
-              >
-                <Home size={15} />
-                {t.returnToTitle}
-              </button>
-            </div>
-          </div>
-        </div>
+        <MatchResultsModal
+          hud={hud}
+          lang={lang}
+          onRematch={onRematch}
+          onReturnTitle={onReturnTitle}
+        />
       )}
     </div>
   );

@@ -166,6 +166,11 @@ public class LocalArenaServer {
         String activeRune = "ignis";
         int roundsWon = 0;
         int kills = 0;
+        int shotsFired = 0;
+        int shotsHit = 0;
+        int blocksDestroyed = 0;
+        int parries = 0;
+        double damageDealt = 0;
 
         RoomPlayer(String id, String name, int slotIndex, String arenaId, ClientSession session) {
             this.id = id;
@@ -201,6 +206,11 @@ public class LocalArenaServer {
             obj.put("activeRune", activeRune);
             obj.put("roundsWon", roundsWon);
             obj.put("kills", kills);
+            obj.put("shotsFired", shotsFired);
+            obj.put("shotsHit", shotsHit);
+            obj.put("blocksDestroyed", blocksDestroyed);
+            obj.put("parries", parries);
+            obj.put("damageDealt", Math.round(damageDealt));
             obj.put("isHost", id.equals(hostId));
             return obj;
         }
@@ -927,6 +937,7 @@ public class LocalArenaServer {
             }
 
             if ("spell:cast".equals(type)) {
+                current.shotsFired += 1;
                 try {
                     JSONObject outMsg = new JSONObject();
                     outMsg.put("type", "spell:cast");
@@ -945,6 +956,7 @@ public class LocalArenaServer {
             }
 
             if ("spell:nova".equals(type)) {
+                current.shotsFired += 1;
                 try {
                     JSONObject outMsg = new JSONObject();
                     outMsg.put("type", "spell:nova");
@@ -961,6 +973,7 @@ public class LocalArenaServer {
             }
 
             if ("spell:parry".equals(type)) {
+                current.parries += 1;
                 try {
                     JSONObject outMsg = new JSONObject();
                     outMsg.put("type", "spell:parry");
@@ -977,6 +990,27 @@ public class LocalArenaServer {
                 return;
             }
 
+            if ("skill:bulwark".equals(type)) {
+                if (current.alive) {
+                    current.shield = Math.min(50.0, current.shield + 22.0);
+                    try {
+                        JSONObject hpMsg = new JSONObject();
+                        hpMsg.put("type", "player:hp");
+                        hpMsg.put("targetId", current.id);
+                        hpMsg.put("attackerId", current.id);
+                        hpMsg.put("hp", current.hp);
+                        hpMsg.put("shield", current.shield);
+                        hpMsg.put("alive", current.alive);
+                        hpMsg.put("damage", 0);
+                        hpMsg.put("spellName", "Runic Bulwark");
+                        broadcastLocked(hpMsg.toString(), null);
+                    } catch (JSONException ignored) {
+                        // ignore
+                    }
+                }
+                return;
+            }
+
             if ("block:damage".equals(type)) {
                 String blockId = msg.optString("blockId", "");
                 double dmg = clamp(msg.optDouble("damage", 0), 0, 250);
@@ -985,6 +1019,7 @@ public class LocalArenaServer {
                 block.hp = Math.max(0, block.hp - dmg);
                 if (block.hp <= 0) {
                     block.destroyed = true;
+                    current.blocksDestroyed += 1;
                 }
                 try {
                     JSONObject outMsg = new JSONObject();
@@ -994,6 +1029,7 @@ public class LocalArenaServer {
                     outMsg.put("destroyed", block.destroyed);
                     outMsg.put("impactPoint", msg.opt("impactPoint"));
                     outMsg.put("rune", msg.opt("rune"));
+                    outMsg.put("attackerId", current.id);
                     broadcastLocked(outMsg.toString(), null);
                 } catch (JSONException ignored) {
                     // ignore
@@ -1074,6 +1110,10 @@ public class LocalArenaServer {
                     double absorbed = Math.min(target.shield, rem);
                     target.shield -= absorbed;
                     rem -= absorbed;
+                }
+                if (!current.id.equals(target.id) && dmg > 0) {
+                    current.damageDealt += dmg;
+                    current.shotsHit += 1;
                 }
                 target.hp = Math.max(0, target.hp - rem);
                 if (target.hp <= 0) {
@@ -1189,9 +1229,16 @@ public class LocalArenaServer {
             for (RoomPlayer p : players.values()) {
                 JSONObject s = new JSONObject();
                 s.put("id", p.id);
+                s.put("name", p.name);
+                s.put("slotIndex", p.slotIndex);
                 s.put("team", p.team);
                 s.put("roundsWon", p.roundsWon);
                 s.put("kills", p.kills);
+                s.put("shotsFired", p.shotsFired);
+                s.put("shotsHit", p.shotsHit);
+                s.put("blocksDestroyed", p.blocksDestroyed);
+                s.put("parries", p.parries);
+                s.put("damageDealt", Math.round(p.damageDealt));
                 scores.put(s);
             }
             JSONObject overMsg = new JSONObject();
@@ -1210,13 +1257,16 @@ public class LocalArenaServer {
 
         if (roundResetFuture != null) {
             roundResetFuture.cancel(false);
+            roundResetFuture = null;
         }
-        long delayMs = finalMatchOver ? 5500L : 3400L;
-        roundResetFuture = scheduler.schedule(() -> {
-            if (running) {
-                resetRound(finalMatchOver);
-            }
-        }, delayMs, TimeUnit.MILLISECONDS);
+        // Keep Match Results open until a player triggers room:rematch
+        if (!finalMatchOver) {
+            roundResetFuture = scheduler.schedule(() -> {
+                if (running) {
+                    resetRound(false);
+                }
+            }, 3400L, TimeUnit.MILLISECONDS);
+        }
     }
 
     private void resetRound(boolean resetScores) {
@@ -1266,6 +1316,11 @@ public class LocalArenaServer {
             if (resetScores) {
                 p.roundsWon = 0;
                 p.kills = 0;
+                p.shotsFired = 0;
+                p.shotsHit = 0;
+                p.blocksDestroyed = 0;
+                p.parries = 0;
+                p.damageDealt = 0;
             }
         }
         try {

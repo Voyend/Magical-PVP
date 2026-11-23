@@ -77,6 +77,11 @@ interface RoomPlayer {
   activeRune: RuneType;
   roundsWon: number;
   kills: number;
+  shotsFired: number;
+  shotsHit: number;
+  blocksDestroyed: number;
+  parries: number;
+  damageDealt: number;
 }
 
 interface ArenaRoom {
@@ -199,6 +204,11 @@ function serializePlayer(p: RoomPlayer, hostId: string) {
     activeRune: p.activeRune,
     roundsWon: p.roundsWon,
     kills: p.kills,
+    shotsFired: p.shotsFired,
+    shotsHit: p.shotsHit,
+    blocksDestroyed: p.blocksDestroyed,
+    parries: p.parries,
+    damageDealt: Math.round(p.damageDealt),
     isHost: p.id === hostId,
   };
 }
@@ -268,6 +278,11 @@ function resetRoomRound(room: ArenaRoom, resetScores: boolean): void {
     if (resetScores) {
       p.roundsWon = 0;
       p.kills = 0;
+      p.shotsFired = 0;
+      p.shotsHit = 0;
+      p.blocksDestroyed = 0;
+      p.parries = 0;
+      p.damageDealt = 0;
     }
   }
 
@@ -357,18 +372,31 @@ function checkRoundVictory(room: ArenaRoom, lastEliminated: RoomPlayer): void {
     teamRounds: room.teamRounds,
     scores: allPlayers.map((p) => ({
       id: p.id,
+      name: p.name,
+      slotIndex: p.slotIndex,
       team: p.team,
       roundsWon: p.roundsWon,
       kills: p.kills,
+      shotsFired: p.shotsFired,
+      shotsHit: p.shotsHit,
+      blocksDestroyed: p.blocksDestroyed,
+      parries: p.parries,
+      damageDealt: Math.round(p.damageDealt),
     })),
   });
 
-  if (room.roundResetTimer) clearTimeout(room.roundResetTimer);
-  room.roundResetTimer = setTimeout(() => {
-    if (room.players.size > 0) {
-      resetRoomRound(room, matchOver);
-    }
-  }, matchOver ? 5500 : 3400);
+  if (room.roundResetTimer) {
+    clearTimeout(room.roundResetTimer);
+    room.roundResetTimer = null;
+  }
+  // Keep Match Results modal open until players choose Rematch; auto-advance intermediate rounds
+  if (!matchOver) {
+    room.roundResetTimer = setTimeout(() => {
+      if (room.players.size > 0) {
+        resetRoomRound(room, false);
+      }
+    }, 3400);
+  }
 }
 
 function tickArenaDirectors(): void {
@@ -665,6 +693,11 @@ async function startServer(): Promise<void> {
           activeRune: 'ignis',
           roundsWon: 0,
           kills: 0,
+          shotsFired: 0,
+          shotsHit: 0,
+          blocksDestroyed: 0,
+          parries: 0,
+          damageDealt: 0,
         };
 
         if (!room.hostId || !room.players.has(room.hostId)) {
@@ -768,6 +801,7 @@ async function startServer(): Promise<void> {
       }
 
       if (type === 'spell:cast') {
+        currentPlayer.shotsFired += 1;
         broadcast(
           currentRoom,
           {
@@ -786,6 +820,7 @@ async function startServer(): Promise<void> {
       }
 
       if (type === 'spell:nova') {
+        currentPlayer.shotsFired += 1;
         broadcast(
           currentRoom,
           {
@@ -802,6 +837,7 @@ async function startServer(): Promise<void> {
       }
 
       if (type === 'spell:parry') {
+        currentPlayer.parries += 1;
         broadcast(
           currentRoom,
           {
@@ -818,6 +854,23 @@ async function startServer(): Promise<void> {
         return;
       }
 
+      if (type === 'skill:bulwark') {
+        if (currentPlayer.alive) {
+          currentPlayer.shield = Math.min(50, currentPlayer.shield + 22);
+          broadcast(currentRoom, {
+            type: 'player:hp',
+            targetId: currentPlayer.id,
+            attackerId: currentPlayer.id,
+            hp: currentPlayer.hp,
+            shield: currentPlayer.shield,
+            alive: currentPlayer.alive,
+            damage: 0,
+            spellName: 'Runic Bulwark',
+          });
+        }
+        return;
+      }
+
       if (type === 'block:damage') {
         const blockId = String(msg.blockId ?? '');
         const dmg = Math.max(0, Math.min(250, Number(msg.damage ?? 0)));
@@ -826,6 +879,7 @@ async function startServer(): Promise<void> {
         block.hp = Math.max(0, block.hp - dmg);
         if (block.hp <= 0) {
           block.destroyed = true;
+          currentPlayer.blocksDestroyed += 1;
         }
         broadcast(currentRoom, {
           type: 'block:update',
@@ -834,6 +888,7 @@ async function startServer(): Promise<void> {
           destroyed: block.destroyed,
           impactPoint: msg.impactPoint,
           rune: msg.rune,
+          attackerId: currentPlayer.id,
         });
         return;
       }
@@ -891,6 +946,10 @@ async function startServer(): Promise<void> {
           const absorbed = Math.min(target.shield, rem);
           target.shield -= absorbed;
           rem -= absorbed;
+        }
+        if (currentPlayer.id !== target.id && dmg > 0) {
+          currentPlayer.damageDealt += dmg;
+          currentPlayer.shotsHit += 1;
         }
         target.hp = Math.max(0, target.hp - rem);
         if (target.hp <= 0) {

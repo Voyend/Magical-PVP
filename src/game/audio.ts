@@ -238,6 +238,58 @@ class SanctumAudio {
     osc.stop(now + 0.2);
   }
 
+  public playSkillVolley(): void {
+    if (this.muted) return;
+    this.unlock();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const notes = [660, 880, 1174.66];
+    notes.forEach((freq, idx) => {
+      const start = now + idx * 0.055;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, start);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.28, start + 0.14);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.16, start);
+      g.gain.exponentialRampToValueAtTime(0.001, start + 0.16);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.18);
+    });
+  }
+
+  public playSkillBulwark(): void {
+    if (this.muted) return;
+    this.unlock();
+    const ctx = this.ctx;
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+
+    const rumble = ctx.createOscillator();
+    rumble.type = 'triangle';
+    rumble.frequency.setValueAtTime(115, now);
+    rumble.frequency.exponentialRampToValueAtTime(52, now + 0.36);
+    const g1 = ctx.createGain();
+    g1.gain.setValueAtTime(0.24, now);
+    g1.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    rumble.connect(g1).connect(ctx.destination);
+    rumble.start(now);
+    rumble.stop(now + 0.4);
+
+    const chime = ctx.createOscillator();
+    chime.type = 'sine';
+    chime.frequency.setValueAtTime(440, now + 0.05);
+    chime.frequency.exponentialRampToValueAtTime(880, now + 0.32);
+    const g2 = ctx.createGain();
+    g2.gain.setValueAtTime(0.14, now + 0.05);
+    g2.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    chime.connect(g2).connect(ctx.destination);
+    chime.start(now + 0.05);
+    chime.stop(now + 0.38);
+  }
+
   public playPickup(): void {
     if (this.muted) return;
     this.unlock();

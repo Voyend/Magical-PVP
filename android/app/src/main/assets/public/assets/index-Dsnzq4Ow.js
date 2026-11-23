@@ -11664,6 +11664,57 @@ var SanctumAudio = class {
 		osc.start(now);
 		osc.stop(now + .2);
 	}
+	playSkillVolley() {
+		if (this.muted) return;
+		this.unlock();
+		const ctx = this.ctx;
+		if (!ctx) return;
+		const now = ctx.currentTime;
+		[
+			660,
+			880,
+			1174.66
+		].forEach((freq, idx) => {
+			const start = now + idx * .055;
+			const osc = ctx.createOscillator();
+			osc.type = "triangle";
+			osc.frequency.setValueAtTime(freq, start);
+			osc.frequency.exponentialRampToValueAtTime(freq * 1.28, start + .14);
+			const g = ctx.createGain();
+			g.gain.setValueAtTime(.16, start);
+			g.gain.exponentialRampToValueAtTime(.001, start + .16);
+			osc.connect(g).connect(ctx.destination);
+			osc.start(start);
+			osc.stop(start + .18);
+		});
+	}
+	playSkillBulwark() {
+		if (this.muted) return;
+		this.unlock();
+		const ctx = this.ctx;
+		if (!ctx || !this.noiseBuffer) return;
+		const now = ctx.currentTime;
+		const rumble = ctx.createOscillator();
+		rumble.type = "triangle";
+		rumble.frequency.setValueAtTime(115, now);
+		rumble.frequency.exponentialRampToValueAtTime(52, now + .36);
+		const g1 = ctx.createGain();
+		g1.gain.setValueAtTime(.24, now);
+		g1.gain.exponentialRampToValueAtTime(.001, now + .38);
+		rumble.connect(g1).connect(ctx.destination);
+		rumble.start(now);
+		rumble.stop(now + .4);
+		const chime = ctx.createOscillator();
+		chime.type = "sine";
+		chime.frequency.setValueAtTime(440, now + .05);
+		chime.frequency.exponentialRampToValueAtTime(880, now + .32);
+		const g2 = ctx.createGain();
+		g2.gain.setValueAtTime(.14, now + .05);
+		g2.gain.exponentialRampToValueAtTime(.001, now + .36);
+		chime.connect(g2).connect(ctx.destination);
+		chime.start(now + .05);
+		chime.stop(now + .38);
+	}
 	playPickup() {
 		if (this.muted) return;
 		this.unlock();
@@ -11770,81 +11821,104 @@ var SanctumAudio = class {
 };
 var sanctumAudio = new SanctumAudio();
 // src/game/controlsLayout.ts
-var STORAGE_KEY$1 = "sanctum_controls_layout_v1";
 var DEFAULT_PLACEMENTS = {
 	joystick: {
-		x: 14,
+		x: 13,
 		y: 74,
-		scale: .95,
-		opacity: .78
+		scale: 1,
+		opacity: .85
 	},
 	cast: {
 		x: 88,
 		y: 74,
 		scale: 1,
-		opacity: .88
+		opacity: .92
 	},
 	ward: {
-		x: 75,
-		y: 79,
-		scale: .92,
-		opacity: .84
+		x: 76,
+		y: 80,
+		scale: .95,
+		opacity: .88
 	},
 	blink: {
 		x: 89,
-		y: 50,
-		scale: .88,
-		opacity: .82
+		y: 51,
+		scale: .9,
+		opacity: .85
 	},
 	jump: {
 		x: 77,
-		y: 57,
+		y: 58,
+		scale: .9,
+		opacity: .85
+	},
+	skill1: {
+		x: 66,
+		y: 69,
 		scale: .86,
-		opacity: .82
+		opacity: .88
+	},
+	skill2: {
+		x: 66,
+		y: 84,
+		scale: .86,
+		opacity: .88
 	},
 	spells: {
 		x: 46,
-		y: 89,
+		y: 90,
 		scale: .86,
-		opacity: .86
+		opacity: .85
 	},
 	weave: {
 		x: 14,
-		y: 47,
-		scale: .82,
-		opacity: .78
+		y: 46,
+		scale: .85,
+		opacity: .8
 	}
 };
 var COMPACT_PLACEMENTS = {
 	joystick: {
-		x: 12,
-		y: 78,
-		scale: .8,
-		opacity: .68
+		x: 11,
+		y: 76,
+		scale: .85,
+		opacity: .78
 	},
 	cast: {
 		x: 90,
-		y: 77,
-		scale: .86,
-		opacity: .8
+		y: 76,
+		scale: .88,
+		opacity: .88
 	},
 	ward: {
-		x: 79,
+		x: 80,
 		y: 82,
-		scale: .78,
-		opacity: .75
+		scale: .82,
+		opacity: .82
 	},
 	blink: {
 		x: 91,
 		y: 56,
-		scale: .76,
-		opacity: .74
+		scale: .78,
+		opacity: .78
 	},
 	jump: {
 		x: 81,
-		y: 63,
-		scale: .74,
-		opacity: .74
+		y: 62,
+		scale: .78,
+		opacity: .78
+	},
+	skill1: {
+		x: 71,
+		y: 72,
+		scale: .76,
+		opacity: .82
+	},
+	skill2: {
+		x: 71,
+		y: 86,
+		scale: .76,
+		opacity: .82
 	},
 	spells: {
 		x: 47,
@@ -11853,74 +11927,84 @@ var COMPACT_PLACEMENTS = {
 		opacity: .78
 	},
 	weave: {
-		x: 12,
-		y: 54,
-		scale: .72,
-		opacity: .68
+		x: 11,
+		y: 50,
+		scale: .74,
+		opacity: .72
 	}
 };
 var CLAW_PLACEMENTS = {
 	joystick: {
 		x: 14,
-		y: 74,
-		scale: .92,
-		opacity: .75
+		y: 75,
+		scale: 1,
+		opacity: .82
 	},
 	cast: {
-		x: 15,
-		y: 26,
-		scale: 1.02,
-		opacity: .86
+		x: 86,
+		y: 31,
+		scale: 1.05,
+		opacity: .92
 	},
 	ward: {
-		x: 86,
-		y: 26,
-		scale: .94,
-		opacity: .84
+		x: 14,
+		y: 30,
+		scale: .95,
+		opacity: .88
 	},
 	blink: {
-		x: 89,
-		y: 58,
-		scale: .88,
-		opacity: .82
+		x: 88,
+		y: 60,
+		scale: .9,
+		opacity: .85
 	},
 	jump: {
 		x: 88,
 		y: 79,
-		scale: .9,
-		opacity: .84
+		scale: .92,
+		opacity: .85
+	},
+	skill1: {
+		x: 76,
+		y: 42,
+		scale: .86,
+		opacity: .88
+	},
+	skill2: {
+		x: 76,
+		y: 75,
+		scale: .86,
+		opacity: .88
 	},
 	spells: {
 		x: 50,
 		y: 90,
-		scale: .82,
+		scale: .84,
 		opacity: .82
 	},
 	weave: {
-		x: 29,
-		y: 90,
-		scale: .78,
-		opacity: .76
+		x: 26,
+		y: 89,
+		scale: .8,
+		opacity: .78
 	}
 };
-function defaultGraphicsPreset() {
-	if (typeof window !== "undefined" && ("ontouchstart" in window || navigator.maxTouchPoints > 0)) return "medium";
-	return "high";
-}
 var DEFAULT_CONTROLS_SETTINGS = {
-	version: 1,
-	placements: clonePlacements(DEFAULT_PLACEMENTS),
+	version: 4,
 	lookSensitivity: 1.05,
 	lookDeadzone: 2,
 	lookSmoothing: .35,
-	hudScale: .88,
 	invertY: false,
+	cameraPerspective: "first",
+	hudScale: .92,
 	hapticsEnabled: true,
 	gyroEnabled: false,
 	gyroSensitivity: 1,
-	graphicsQuality: defaultGraphicsPreset(),
-	preferredArenaId: "sanctum"
+	graphicsQuality: "high",
+	preferredArenaId: "sanctum",
+	placements: clonePlacements(DEFAULT_PLACEMENTS)
 };
+var STORAGE_KEY$1 = "sanctum_controls_v1";
 function clonePlacements(src) {
 	return {
 		joystick: { ...src.joystick },
@@ -11928,29 +12012,61 @@ function clonePlacements(src) {
 		ward: { ...src.ward },
 		blink: { ...src.blink },
 		jump: { ...src.jump },
+		skill1: { ...src.skill1 },
+		skill2: { ...src.skill2 },
 		spells: { ...src.spells },
 		weave: { ...src.weave }
 	};
 }
 function clamp$1(v, min, max) {
-	if (!Number.isFinite(v)) return min;
 	return Math.max(min, Math.min(max, v));
 }
-function sanitizePlacement(raw, fallback) {
-	return {
-		x: clamp$1(typeof raw?.x === "number" ? raw.x : fallback.x, 4, 96),
-		y: clamp$1(typeof raw?.y === "number" ? raw.y : fallback.y, 8, 94),
-		scale: clamp$1(typeof raw?.scale === "number" ? raw.scale : fallback.scale, .6, 1.55),
-		opacity: clamp$1(typeof raw?.opacity === "number" ? raw.opacity : fallback.opacity, .3, 1)
-	};
-}
-function sanitizeGraphicsQuality(raw) {
+function sanitizeQuality(raw) {
 	if (raw === "low" || raw === "medium" || raw === "high") return raw;
-	return defaultGraphicsPreset();
+	return "high";
 }
 function sanitizeArena(raw) {
-	if (raw === "sanctum" || raw === "foundry" || raw === "glacier") return raw;
+	if (raw === "foundry" || raw === "glacier" || raw === "sanctum") return raw;
 	return "sanctum";
+}
+function sanitizePerspective(raw) {
+	return raw === "third" ? "third" : "first";
+}
+function sanitizeSettings(raw) {
+	const base = {
+		...DEFAULT_CONTROLS_SETTINGS,
+		placements: clonePlacements(DEFAULT_PLACEMENTS)
+	};
+	if (!raw || typeof raw !== "object") return base;
+	const obj = raw;
+	if (typeof obj.lookSensitivity === "number" && Number.isFinite(obj.lookSensitivity)) base.lookSensitivity = clamp$1(obj.lookSensitivity, .2, 3.5);
+	if (typeof obj.lookDeadzone === "number" && Number.isFinite(obj.lookDeadzone)) base.lookDeadzone = clamp$1(obj.lookDeadzone, 0, 24);
+	if (typeof obj.lookSmoothing === "number" && Number.isFinite(obj.lookSmoothing)) base.lookSmoothing = clamp$1(obj.lookSmoothing, 0, 1);
+	if (typeof obj.invertY === "boolean") base.invertY = obj.invertY;
+	base.cameraPerspective = sanitizePerspective(obj.cameraPerspective);
+	if (typeof obj.hudScale === "number" && Number.isFinite(obj.hudScale)) base.hudScale = clamp$1(obj.hudScale, .7, 1.2);
+	if (typeof obj.hapticsEnabled === "boolean") base.hapticsEnabled = obj.hapticsEnabled;
+	if (typeof obj.gyroEnabled === "boolean") base.gyroEnabled = obj.gyroEnabled;
+	if (typeof obj.gyroSensitivity === "number" && Number.isFinite(obj.gyroSensitivity)) base.gyroSensitivity = clamp$1(obj.gyroSensitivity, .2, 2.5);
+	base.graphicsQuality = sanitizeQuality(obj.graphicsQuality);
+	base.preferredArenaId = sanitizeArena(obj.preferredArenaId);
+	if (obj.placements && typeof obj.placements === "object") {
+		const pMap = obj.placements;
+		Object.keys(DEFAULT_PLACEMENTS).forEach((key) => {
+			const entry = pMap[key];
+			if (entry && typeof entry === "object") {
+				const e = entry;
+				const def = DEFAULT_PLACEMENTS[key];
+				base.placements[key] = {
+					x: typeof e.x === "number" && Number.isFinite(e.x) ? clamp$1(e.x, 4, 96) : def.x,
+					y: typeof e.y === "number" && Number.isFinite(e.y) ? clamp$1(e.y, 8, 94) : def.y,
+					scale: typeof e.scale === "number" && Number.isFinite(e.scale) ? clamp$1(e.scale, .6, 1.55) : def.scale,
+					opacity: typeof e.opacity === "number" && Number.isFinite(e.opacity) ? clamp$1(e.opacity, .3, 1) : def.opacity
+				};
+			}
+		});
+	}
+	return base;
 }
 function loadControlsSettings() {
 	if (typeof window === "undefined") return {
@@ -11958,46 +12074,17 @@ function loadControlsSettings() {
 		placements: clonePlacements(DEFAULT_PLACEMENTS)
 	};
 	try {
-		const rawStr = window.localStorage.getItem(STORAGE_KEY$1);
-		if (!rawStr) return {
-			...DEFAULT_CONTROLS_SETTINGS,
-			placements: clonePlacements(DEFAULT_PLACEMENTS)
-		};
-		const parsed = JSON.parse(rawStr);
-		const rawPlacements = parsed.placements ?? {};
-		return {
-			version: 1,
-			placements: {
-				joystick: sanitizePlacement(rawPlacements.joystick, DEFAULT_PLACEMENTS.joystick),
-				cast: sanitizePlacement(rawPlacements.cast, DEFAULT_PLACEMENTS.cast),
-				ward: sanitizePlacement(rawPlacements.ward, DEFAULT_PLACEMENTS.ward),
-				blink: sanitizePlacement(rawPlacements.blink, DEFAULT_PLACEMENTS.blink),
-				jump: sanitizePlacement(rawPlacements.jump, DEFAULT_PLACEMENTS.jump),
-				spells: sanitizePlacement(rawPlacements.spells, DEFAULT_PLACEMENTS.spells),
-				weave: sanitizePlacement(rawPlacements.weave, DEFAULT_PLACEMENTS.weave)
-			},
-			lookSensitivity: clamp$1(typeof parsed.lookSensitivity === "number" ? parsed.lookSensitivity : DEFAULT_CONTROLS_SETTINGS.lookSensitivity, .2, 3.5),
-			lookDeadzone: clamp$1(typeof parsed.lookDeadzone === "number" ? parsed.lookDeadzone : DEFAULT_CONTROLS_SETTINGS.lookDeadzone, 0, 24),
-			lookSmoothing: clamp$1(typeof parsed.lookSmoothing === "number" ? parsed.lookSmoothing : DEFAULT_CONTROLS_SETTINGS.lookSmoothing, 0, 1),
-			hudScale: clamp$1(typeof parsed.hudScale === "number" ? parsed.hudScale : DEFAULT_CONTROLS_SETTINGS.hudScale, .7, 1.2),
-			invertY: Boolean(parsed.invertY),
-			hapticsEnabled: typeof parsed.hapticsEnabled === "boolean" ? parsed.hapticsEnabled : true,
-			gyroEnabled: Boolean(parsed.gyroEnabled),
-			gyroSensitivity: clamp$1(typeof parsed.gyroSensitivity === "number" ? parsed.gyroSensitivity : DEFAULT_CONTROLS_SETTINGS.gyroSensitivity, .2, 2.5),
-			graphicsQuality: sanitizeGraphicsQuality(parsed.graphicsQuality),
-			preferredArenaId: sanitizeArena(parsed.preferredArenaId)
-		};
+		const raw = window.localStorage.getItem(STORAGE_KEY$1);
+		if (!raw) return sanitizeSettings(null);
+		return sanitizeSettings(JSON.parse(raw));
 	} catch {
-		return {
-			...DEFAULT_CONTROLS_SETTINGS,
-			placements: clonePlacements(DEFAULT_PLACEMENTS)
-		};
+		return sanitizeSettings(null);
 	}
 }
 function saveControlsSettings(settings) {
 	if (typeof window === "undefined") return;
 	try {
-		window.localStorage.setItem(STORAGE_KEY$1, JSON.stringify(settings));
+		window.localStorage.setItem(STORAGE_KEY$1, JSON.stringify(sanitizeSettings(settings)));
 	} catch {}
 }
 /**
@@ -37492,7 +37579,7 @@ var _scale$2 = /*@__PURE__*/ new Vector3();
 * @abstract
 * @augments Object3D
 */
-var Camera = class extends Object3D {
+var Camera$1 = class extends Object3D {
 	/**
 	* Constructs a new camera.
 	*/
@@ -37594,7 +37681,7 @@ var _maxTarget = /*@__PURE__*/ new Vector2();
 *
 * @augments Camera
 */
-var PerspectiveCamera = class extends Camera {
+var PerspectiveCamera = class extends Camera$1 {
 	/**
 	* Constructs a new perspective camera.
 	*
@@ -38012,7 +38099,7 @@ var PointLight = class extends Light {
 *
 * @augments Camera
 */
-var OrthographicCamera = class extends Camera {
+var OrthographicCamera = class extends Camera$1 {
 	/**
 	* Constructs a new orthographic camera.
 	*
@@ -51707,13 +51794,20 @@ function buildPowerUpRelicMesh(id, kind, x, y, z) {
 	};
 }
 /**
-* Composite 10-part Wizard 3D Avatar with floating nameplate, team/accent colors, charge orb, and ward dome.
+* Articulated multi-part 3D Wizard Avatar:
+* - Sculpted pleated robe, embroidered front tabard, waist sash & glowing belt buckle
+* - Articulated legs/boots peeking beneath the robe hem during stride
+* - Layered shoulder mantle, dual-plate brass pauldrons, and flowing 3-panel cape
+* - Hooded cowl with collar, brow crest, and glowing visor eyes (pitch-tracked)
+* - Dual counter-rotating runic halos + orbiting floating Grimoire spellbook
+* - Shoulder-pivoted arms: left arcane focus gauntlet + right composite Arcane Staff with floating crystal
+* - Optional isLocalPlayer flag hides overhead HP/nameplate for clean 3rd-person view
 */
-function buildWizardRig(textures, isSoftwareGl, accentHex = 14753096, nameLabel = "Wizard") {
+function buildWizardRig(textures, isSoftwareGl, accentHex = 14753096, nameLabel = "Wizard", isLocalPlayer = false) {
 	const root = new Group();
 	const bodyGroup = new Group();
 	root.add(bodyGroup);
-	const shadowPlane = new Mesh(new PlaneGeometry(1.9, 1.9), new MeshBasicMaterial({
+	const shadowPlane = new Mesh(new PlaneGeometry(2.05, 2.05), new MeshBasicMaterial({
 		map: textures.contactShadow,
 		transparent: true,
 		depthWrite: false,
@@ -51723,95 +51817,257 @@ function buildWizardRig(textures, isSoftwareGl, accentHex = 14753096, nameLabel 
 	shadowPlane.position.y = .03;
 	root.add(shadowPlane);
 	const robeMat = new MeshStandardMaterial({
-		color: 2366773,
-		roughness: .86,
-		metalness: .08
+		color: 2103601,
+		roughness: .84,
+		metalness: .1
+	});
+	const innerClothMat = new MeshStandardMaterial({
+		color: 1248799,
+		roughness: .9,
+		metalness: .06
 	});
 	const accentClothMat = new MeshStandardMaterial({
 		color: accentHex,
-		roughness: .64,
-		metalness: .18
+		roughness: .58,
+		metalness: .22,
+		side: 2
 	});
 	const brassMat = new MeshStandardMaterial({
 		color: 14264407,
 		roughness: .22,
 		metalness: .9
 	});
-	const robe = new Mesh(new LatheGeometry([
-		new Vector2(.58, .04),
-		new Vector2(.46, .55),
-		new Vector2(.32, 1.05),
-		new Vector2(.41, 1.48),
-		new Vector2(.24, 1.62)
+	const woodMat = new MeshStandardMaterial({
+		color: 3875865,
+		roughness: .72,
+		metalness: .12
+	});
+	const hipsGroup = new Group();
+	bodyGroup.add(hipsGroup);
+	const buildLeg = (side) => {
+		const leg = new Group();
+		leg.position.set(side * .19, .66, 0);
+		const shin = new Mesh(new CylinderGeometry(.085, .075, .52, 8), innerClothMat);
+		shin.position.y = -.26;
+		leg.add(shin);
+		const boot = new Mesh(new BoxGeometry(.15, .14, .28), innerClothMat);
+		boot.position.set(0, -.56, .05);
+		leg.add(boot);
+		const toeCap = new Mesh(new BoxGeometry(.13, .07, .1), brassMat);
+		toeCap.position.set(0, -.59, .17);
+		leg.add(toeCap);
+		return leg;
+	};
+	const leftLeg = buildLeg(-1);
+	const rightLeg = buildLeg(1);
+	hipsGroup.add(leftLeg, rightLeg);
+	const skirt = new Mesh(new LatheGeometry([
+		new Vector2(.56, .12),
+		new Vector2(.49, .44),
+		new Vector2(.39, .78),
+		new Vector2(.32, 1.02)
+	], 16), robeMat);
+	skirt.castShadow = !isSoftwareGl;
+	skirt.receiveShadow = true;
+	hipsGroup.add(skirt);
+	const torsoGroup = new Group();
+	torsoGroup.position.set(0, 1.02, 0);
+	hipsGroup.add(torsoGroup);
+	const chest = new Mesh(new LatheGeometry([
+		new Vector2(.31, 0),
+		new Vector2(.36, .22),
+		new Vector2(.43, .46),
+		new Vector2(.27, .6)
 	], 14), robeMat);
-	robe.castShadow = !isSoftwareGl;
-	robe.receiveShadow = true;
-	bodyGroup.add(robe);
-	const mantle = new Mesh(new CylinderGeometry(.28, .56, .52, 10, 1, true), accentClothMat);
-	mantle.position.y = 1.38;
-	mantle.material.side = 2;
-	bodyGroup.add(mantle);
-	const belt = new Mesh(new TorusGeometry(.34, .05, 8, 16), brassMat);
+	chest.castShadow = !isSoftwareGl;
+	chest.receiveShadow = true;
+	torsoGroup.add(chest);
+	const tabard = new Mesh(new BoxGeometry(.24, .72, .045), accentClothMat);
+	tabard.position.set(0, -.16, .34);
+	tabard.rotation.x = -.14;
+	torsoGroup.add(tabard);
+	const chestSash = new Mesh(new BoxGeometry(.22, .44, .06), accentClothMat);
+	chestSash.position.set(0, .26, .34);
+	chestSash.rotation.x = .16;
+	torsoGroup.add(chestSash);
+	const belt = new Mesh(new TorusGeometry(.33, .046, 8, 18), brassMat);
 	belt.rotation.x = Math.PI / 2;
-	belt.position.y = 1.04;
-	bodyGroup.add(belt);
-	const pauldronGeo = new BoxGeometry(.28, .16, .34);
-	const leftPauldron = new Mesh(pauldronGeo, brassMat);
-	leftPauldron.position.set(-.44, 1.54, 0);
-	leftPauldron.rotation.z = .28;
-	bodyGroup.add(leftPauldron);
-	const rightPauldron = new Mesh(pauldronGeo, brassMat);
-	rightPauldron.position.set(.44, 1.54, 0);
-	rightPauldron.rotation.z = -.28;
-	bodyGroup.add(rightPauldron);
-	const hoodGroup = new Group();
-	hoodGroup.position.set(0, 1.72, 0);
-	const cowl = new Mesh(new ConeGeometry(.33, .56, 8), robeMat);
-	cowl.position.y = .14;
-	cowl.rotation.x = -.18;
+	belt.position.y = .03;
+	torsoGroup.add(belt);
+	const staffCrystalMat = new MeshStandardMaterial({
+		color: 16777215,
+		emissive: accentHex,
+		emissiveIntensity: 2.5,
+		roughness: .15,
+		metalness: .2
+	});
+	const buckleGem = new Mesh(new OctahedronGeometry(.068, 0), staffCrystalMat);
+	buckleGem.position.set(0, .04, .36);
+	torsoGroup.add(buckleGem);
+	const mantle = new Mesh(new CylinderGeometry(.28, .56, .46, 12, 1, true), accentClothMat);
+	mantle.position.y = .39;
+	torsoGroup.add(mantle);
+	const buildPauldron = (side) => {
+		const p = new Group();
+		p.position.set(side * .45, .52, 0);
+		p.rotation.z = side * -.26;
+		const upper = new Mesh(new BoxGeometry(.32, .13, .38), brassMat);
+		p.add(upper);
+		const rim = new Mesh(new BoxGeometry(.26, .1, .3), robeMat);
+		rim.position.set(side * .06, -.09, 0);
+		p.add(rim);
+		const spike = new Mesh(new ConeGeometry(.055, .16, 5), brassMat);
+		spike.position.set(side * .11, .1, 0);
+		spike.rotation.z = side * -.35;
+		p.add(spike);
+		return p;
+	};
+	torsoGroup.add(buildPauldron(-1), buildPauldron(1));
+	const capeGroup = new Group();
+	capeGroup.position.set(0, .52, -.24);
+	const capeCenter = new Mesh(new BoxGeometry(.54, 1.18, .045), accentClothMat);
+	capeCenter.position.set(0, -.58, -.04);
+	capeCenter.castShadow = !isSoftwareGl;
+	capeGroup.add(capeCenter);
+	const capeLeft = new Mesh(new BoxGeometry(.24, 1.06, .04), robeMat);
+	capeLeft.position.set(-.32, -.54, -.01);
+	capeLeft.rotation.y = .22;
+	capeLeft.rotation.z = -.06;
+	capeGroup.add(capeLeft);
+	const capeRight = new Mesh(new BoxGeometry(.24, 1.06, .04), robeMat);
+	capeRight.position.set(.32, -.54, -.01);
+	capeRight.rotation.y = -.22;
+	capeRight.rotation.z = .06;
+	capeGroup.add(capeRight);
+	const capeTrim = new Mesh(new BoxGeometry(.56, .07, .055), brassMat);
+	capeTrim.position.set(0, -1.14, -.045);
+	capeGroup.add(capeTrim);
+	torsoGroup.add(capeGroup);
+	const headGroup = new Group();
+	headGroup.position.set(0, .66, .02);
+	const collar = new Mesh(new CylinderGeometry(.24, .3, .16, 10), brassMat);
+	collar.position.y = -.02;
+	headGroup.add(collar);
+	const cowl = new Mesh(new ConeGeometry(.34, .62, 10), robeMat);
+	cowl.position.set(0, .18, -.03);
+	cowl.rotation.x = -.22;
 	cowl.castShadow = !isSoftwareGl;
-	hoodGroup.add(cowl);
+	headGroup.add(cowl);
+	const hoodTrim = new Mesh(new TorusGeometry(.24, .025, 6, 14), brassMat);
+	hoodTrim.position.set(0, .08, .12);
+	hoodTrim.rotation.x = .25;
+	headGroup.add(hoodTrim);
+	const browCrest = new Mesh(new OctahedronGeometry(.055, 0), brassMat);
+	browCrest.position.set(0, .24, .22);
+	headGroup.add(browCrest);
 	const faceMask = new Mesh(new SphereGeometry(.18, 12, 10), new MeshStandardMaterial({
 		color: 591631,
-		roughness: .9
+		roughness: .92
 	}));
-	faceMask.position.set(0, .04, .06);
-	hoodGroup.add(faceMask);
+	faceMask.position.set(0, .06, .06);
+	headGroup.add(faceMask);
 	const eyeMat = new MeshStandardMaterial({
-		color: 16762987,
-		emissive: 16743209,
-		emissiveIntensity: 2.6,
+		color: 16765565,
+		emissive: 16745006,
+		emissiveIntensity: 2.8,
 		roughness: .2
 	});
-	const leftEye = new Mesh(new BoxGeometry(.075, .032, .04), eyeMat);
-	leftEye.position.set(-.07, .07, .22);
-	hoodGroup.add(leftEye);
-	const rightEye = new Mesh(new BoxGeometry(.075, .032, .04), eyeMat);
-	rightEye.position.set(.07, .07, .22);
-	hoodGroup.add(rightEye);
-	bodyGroup.add(hoodGroup);
-	const halo = new Mesh(new TorusGeometry(.54, .032, 8, 24), brassMat);
-	halo.position.set(0, 1.76, -.26);
-	bodyGroup.add(halo);
-	const buildHand = (side) => {
-		const h = new Group();
-		h.position.set(side * .55, 1.25, .34);
-		const cuff = new Mesh(new CylinderGeometry(.09, .11, .24, 8), brassMat);
-		cuff.rotation.x = Math.PI / 2;
-		h.add(cuff);
-		const focus = new Mesh(new OctahedronGeometry(.1, 0), new MeshStandardMaterial({
-			color: 16777215,
-			emissive: accentHex,
-			emissiveIntensity: 1.8,
-			roughness: .2
-		}));
-		focus.position.z = .16;
-		h.add(focus);
-		return h;
-	};
-	const leftHand = buildHand(-1);
-	const rightHand = buildHand(1);
-	bodyGroup.add(leftHand, rightHand);
+	const leftEye = new Mesh(new BoxGeometry(.078, .03, .04), eyeMat);
+	leftEye.position.set(-.072, .085, .22);
+	leftEye.rotation.z = -.14;
+	headGroup.add(leftEye);
+	const rightEye = new Mesh(new BoxGeometry(.078, .03, .04), eyeMat);
+	rightEye.position.set(.072, .085, .22);
+	rightEye.rotation.z = .14;
+	headGroup.add(rightEye);
+	torsoGroup.add(headGroup);
+	const halo = new Mesh(new TorusGeometry(.56, .028, 8, 28), brassMat);
+	halo.position.set(0, .72, -.34);
+	for (let i = 0; i < 4; i++) {
+		const a = i * Math.PI / 2;
+		const node = new Mesh(new OctahedronGeometry(.052, 0), staffCrystalMat);
+		node.position.set(Math.cos(a) * .56, Math.sin(a) * .56, 0);
+		halo.add(node);
+	}
+	torsoGroup.add(halo);
+	const haloInner = new Mesh(new TorusGeometry(.36, .018, 6, 18), brassMat);
+	haloInner.position.set(0, .72, -.32);
+	torsoGroup.add(haloInner);
+	const floatingGrimoire = new Group();
+	floatingGrimoire.position.set(-.62, .18, .22);
+	const coverMat = new MeshStandardMaterial({
+		color: 3874094,
+		roughness: .65,
+		metalness: .25
+	});
+	const pageMat = new MeshStandardMaterial({
+		color: 16248022,
+		emissive: 13935705,
+		emissiveIntensity: .28,
+		roughness: .85
+	});
+	const leftPage = new Mesh(new BoxGeometry(.16, .22, .028), coverMat);
+	leftPage.position.set(-.075, 0, 0);
+	leftPage.rotation.y = .32;
+	const rightPage = new Mesh(new BoxGeometry(.16, .22, .028), coverMat);
+	rightPage.position.set(.075, 0, 0);
+	rightPage.rotation.y = -.32;
+	const innerGlow = new Mesh(new BoxGeometry(.25, .18, .022), pageMat);
+	innerGlow.position.z = .018;
+	floatingGrimoire.add(leftPage, rightPage, innerGlow);
+	torsoGroup.add(floatingGrimoire);
+	const leftArm = new Group();
+	leftArm.position.set(-.46, .44, .02);
+	const leftSleeve = new Mesh(new CylinderGeometry(.085, .115, .34, 8), robeMat);
+	leftSleeve.position.set(-.02, -.17, .06);
+	leftSleeve.rotation.x = .32;
+	leftArm.add(leftSleeve);
+	const leftHand = new Group();
+	leftHand.position.set(-.04, -.32, .24);
+	const leftCuff = new Mesh(new CylinderGeometry(.075, .095, .22, 8), brassMat);
+	leftCuff.rotation.x = Math.PI / 2;
+	leftHand.add(leftCuff);
+	const leftFocus = new Mesh(new OctahedronGeometry(.088, 0), staffCrystalMat);
+	leftFocus.position.set(0, .04, .18);
+	leftHand.add(leftFocus);
+	leftArm.add(leftHand);
+	torsoGroup.add(leftArm);
+	const rightArm = new Group();
+	rightArm.position.set(.46, .44, .02);
+	const rightSleeve = new Mesh(new CylinderGeometry(.085, .115, .34, 8), robeMat);
+	rightSleeve.position.set(.02, -.17, .06);
+	rightSleeve.rotation.x = .32;
+	rightArm.add(rightSleeve);
+	const rightHand = new Group();
+	rightHand.position.set(.04, -.32, .24);
+	const rightCuff = new Mesh(new CylinderGeometry(.075, .095, .22, 8), brassMat);
+	rightCuff.rotation.x = Math.PI / 2;
+	rightHand.add(rightCuff);
+	const staffGroup = new Group();
+	staffGroup.position.set(.04, .04, .16);
+	staffGroup.rotation.x = .28;
+	const shaft = new Mesh(new CylinderGeometry(.028, .038, 1.72, 8), woodMat);
+	shaft.position.y = .12;
+	shaft.castShadow = !isSoftwareGl;
+	staffGroup.add(shaft);
+	const lowerFerrule = new Mesh(new ConeGeometry(.042, .16, 6), brassMat);
+	lowerFerrule.rotation.x = Math.PI;
+	lowerFerrule.position.y = -.8;
+	staffGroup.add(lowerFerrule);
+	const upperCollar = new Mesh(new CylinderGeometry(.06, .036, .14, 8), brassMat);
+	upperCollar.position.y = .94;
+	staffGroup.add(upperCollar);
+	const crescent = new Mesh(new TorusGeometry(.16, .024, 6, 14, Math.PI * 1.45), brassMat);
+	crescent.position.y = 1.12;
+	crescent.rotation.z = -Math.PI * .22;
+	staffGroup.add(crescent);
+	const staffCrystal = new Mesh(new OctahedronGeometry(.115, 0), staffCrystalMat);
+	staffCrystal.position.y = 1.15;
+	staffCrystal.scale.set(.85, 1.45, .85);
+	staffGroup.add(staffCrystal);
+	rightHand.add(staffGroup);
+	rightArm.add(rightHand);
+	torsoGroup.add(rightArm);
 	const chargeOrbMat = new MeshStandardMaterial({
 		color: 16777215,
 		emissive: 16737326,
@@ -51820,10 +52076,10 @@ function buildWizardRig(textures, isSoftwareGl, accentHex = 14753096, nameLabel 
 		transparent: true,
 		opacity: .92
 	});
-	const chargeOrb = new Mesh(new IcosahedronGeometry(.32, 1), chargeOrbMat);
-	chargeOrb.position.set(0, 1.32, .65);
+	const chargeOrb = new Mesh(new IcosahedronGeometry(.3, 1), chargeOrbMat);
+	chargeOrb.position.set(0, .3, .72);
 	chargeOrb.visible = false;
-	bodyGroup.add(chargeOrb);
+	torsoGroup.add(chargeOrb);
 	const wardMat = new MeshPhysicalMaterial({
 		color: 8246268,
 		emissive: 3718648,
@@ -51835,12 +52091,12 @@ function buildWizardRig(textures, isSoftwareGl, accentHex = 14753096, nameLabel 
 		depthWrite: false,
 		side: 2
 	});
-	const wardMesh = new Mesh(new CylinderGeometry(.95, .95, 1.75, 6, 1, true), wardMat);
-	wardMesh.position.y = 1.1;
+	const wardMesh = new Mesh(new CylinderGeometry(.95, .95, 1.8, 6, 1, true), wardMat);
+	wardMesh.position.y = 1.12;
 	wardMesh.visible = false;
 	bodyGroup.add(wardMesh);
 	const hpBarGroup = new Group();
-	hpBarGroup.position.set(0, 2.52, 0);
+	hpBarGroup.position.set(0, 2.58, 0);
 	const bgMesh = new Mesh(new PlaneGeometry(1.16, .12), new MeshBasicMaterial({
 		color: 1183258,
 		side: 2
@@ -51853,21 +52109,35 @@ function buildWizardRig(textures, isSoftwareGl, accentHex = 14753096, nameLabel 
 	const hpBarFill = new Mesh(new PlaneGeometry(1.1, .08), hpBarFillMat);
 	hpBarFill.position.z = .005;
 	hpBarGroup.add(hpBarFill);
+	hpBarGroup.visible = !isLocalPlayer;
 	root.add(hpBarGroup);
 	const nameSprite = new Sprite(new SpriteMaterial({
 		map: createNameplateTexture(nameLabel, accentHex),
 		transparent: true,
 		depthWrite: false
 	}));
-	nameSprite.position.set(0, 2.86, 0);
+	nameSprite.position.set(0, 2.92, 0);
 	nameSprite.scale.set(1.65, .36, 1);
+	nameSprite.visible = !isLocalPlayer;
 	root.add(nameSprite);
 	return {
 		root,
 		bodyGroup,
-		halo,
+		hipsGroup,
+		torsoGroup,
+		headGroup,
+		capeGroup,
+		leftLeg,
+		rightLeg,
+		leftArm,
+		rightArm,
 		leftHand,
 		rightHand,
+		staffCrystal,
+		staffCrystalMat,
+		floatingGrimoire,
+		halo,
+		haloInner,
 		chargeOrb,
 		chargeOrbMat,
 		wardMesh,
@@ -51878,8 +52148,96 @@ function buildWizardRig(textures, isSoftwareGl, accentHex = 14753096, nameLabel 
 		hpBarFill,
 		hpBarFillMat,
 		hpBarGroup,
-		nameSprite
+		nameSprite,
+		walkPhase: 0,
+		deathProgress: 0
 	};
+}
+/**
+* Shared procedural locomotion & combat animation driver for BOTH remote wizards
+* and the local player's 3rd-person wizard rig (zero per-frame heap allocations).
+*/
+function animateWizardRig(rig, input, elapsed, dt) {
+	rig.bodyGroup.rotation.y = input.yaw;
+	if (!input.alive) {
+		rig.deathProgress = Math.min(1, rig.deathProgress + dt * 3.8);
+		const p = rig.deathProgress;
+		rig.hipsGroup.rotation.x = p * 1.45;
+		rig.hipsGroup.position.y = -p * .48;
+		rig.chargeOrb.visible = false;
+		rig.wardMesh.visible = false;
+		return;
+	}
+	rig.deathProgress = 0;
+	rig.hipsGroup.rotation.x = MathUtils.damp(rig.hipsGroup.rotation.x, 0, 14, dt);
+	const sinY = Math.sin(input.yaw);
+	const cosY = Math.cos(input.yaw);
+	const fwdSpeed = input.vx * sinY + input.vz * cosY;
+	const strafeSpeed = input.vx * cosY - input.vz * sinY;
+	const horizSpeed = Math.hypot(input.vx, input.vz);
+	const speedNorm = Math.min(1.25, horizSpeed / 8.5);
+	if (input.onGround && horizSpeed > .25) rig.walkPhase += dt * (4.8 + horizSpeed * 1.05);
+	const strideSin = Math.sin(rig.walkPhase);
+	const strideCos = Math.cos(rig.walkPhase);
+	const idleBreath = Math.sin(elapsed * 2.8 + input.seed);
+	const targetHipsY = input.onGround ? Math.abs(strideSin) * .075 * speedNorm + idleBreath * .025 : .08 + MathUtils.clamp(input.vy * .015, -.06, .14);
+	rig.hipsGroup.position.y = MathUtils.damp(rig.hipsGroup.position.y, targetHipsY, 14, dt);
+	const targetLeftLegX = input.onGround ? strideSin * .52 * speedNorm : .28 + MathUtils.clamp(-input.vy * .03, -.25, .35);
+	const targetRightLegX = input.onGround ? -strideSin * .52 * speedNorm : -.22 + MathUtils.clamp(-input.vy * .03, -.25, .35);
+	rig.leftLeg.rotation.x = MathUtils.damp(rig.leftLeg.rotation.x, targetLeftLegX, 14, dt);
+	rig.rightLeg.rotation.x = MathUtils.damp(rig.rightLeg.rotation.x, targetRightLegX, 14, dt);
+	const hitTilt = input.hitFlash > 0 ? -input.hitFlash * 1.2 : 0;
+	const targetTorsoX = MathUtils.clamp(fwdSpeed / 9, -1, 1) * .16 - input.castRecoil * .24 + hitTilt + (input.warding ? -.08 : 0);
+	const targetTorsoZ = MathUtils.clamp(strafeSpeed / 9, -1, 1) * .14;
+	const targetTorsoY = input.onGround ? strideCos * .08 * speedNorm : 0;
+	rig.torsoGroup.rotation.x = MathUtils.damp(rig.torsoGroup.rotation.x, targetTorsoX, 12, dt);
+	rig.torsoGroup.rotation.z = MathUtils.damp(rig.torsoGroup.rotation.z, targetTorsoZ, 12, dt);
+	rig.torsoGroup.rotation.y = MathUtils.damp(rig.torsoGroup.rotation.y, targetTorsoY, 12, dt);
+	const capeLift = .1 + Math.min(.68, speedNorm * .45) + (!input.onGround ? MathUtils.clamp(-input.vy * .045, -.05, .48) : 0) + Math.sin(elapsed * 5.2 + input.seed) * (.04 + speedNorm * .06);
+	rig.capeGroup.rotation.x = MathUtils.damp(rig.capeGroup.rotation.x, capeLift, 10, dt);
+	const targetHeadX = MathUtils.clamp(-input.pitch * .55, -.45, .45) + idleBreath * .025;
+	rig.headGroup.rotation.x = MathUtils.damp(rig.headGroup.rotation.x, targetHeadX, 14, dt);
+	rig.halo.rotation.z += dt * (1.35 + input.charging * 4.5);
+	rig.haloInner.rotation.z -= dt * (2.1 + input.charging * 6);
+	rig.floatingGrimoire.position.y = .18 + Math.sin(elapsed * 3.4 + input.seed) * .085;
+	rig.floatingGrimoire.rotation.y = Math.sin(elapsed * 1.9 + input.seed) * .24 + .35;
+	rig.floatingGrimoire.rotation.z = Math.cos(elapsed * 2.3 + input.seed) * .08;
+	rig.staffCrystal.rotation.y += dt * (2.8 + input.charging * 6);
+	rig.staffCrystalMat.emissive.setHex(input.activeRuneHex);
+	let targetLeftArmX = -.18 - strideSin * .28 * speedNorm + idleBreath * .04;
+	let targetLeftArmZ = .14;
+	let targetRightArmX = -.22 + strideSin * .22 * speedNorm - idleBreath * .04;
+	let targetRightArmZ = -.14;
+	if (input.warding) {
+		targetLeftArmX = -1.25;
+		targetLeftArmZ = -.42;
+		targetRightArmX = -.55;
+	} else if (input.charging > .02) {
+		targetLeftArmX = -.95 - input.charging * .35;
+		targetLeftArmZ = -.32 * input.charging;
+		targetRightArmX = -1.05 - input.charging * .35;
+		targetRightArmZ = .32 * input.charging;
+	} else if (input.castRecoil > .02) {
+		targetRightArmX = -1.45 * Math.min(1, input.castRecoil * 3.2);
+		targetLeftArmX = -.65 * Math.min(1, input.castRecoil * 2.5);
+	}
+	rig.leftArm.rotation.x = MathUtils.damp(rig.leftArm.rotation.x, targetLeftArmX, 16, dt);
+	rig.leftArm.rotation.z = MathUtils.damp(rig.leftArm.rotation.z, targetLeftArmZ, 14, dt);
+	rig.rightArm.rotation.x = MathUtils.damp(rig.rightArm.rotation.x, targetRightArmX, 18, dt);
+	rig.rightArm.rotation.z = MathUtils.damp(rig.rightArm.rotation.z, targetRightArmZ, 14, dt);
+	if (input.charging > .02) {
+		rig.chargeOrb.visible = true;
+		rig.chargeOrb.scale.setScalar(.32 + input.charging * 1.15);
+		rig.chargeOrb.rotation.y += dt * 8;
+		rig.chargeOrb.rotation.x += dt * 5;
+		rig.chargeOrbMat.emissive.setHex(input.activeRuneHex);
+	} else rig.chargeOrb.visible = false;
+	rig.wardMesh.visible = input.warding;
+	if (input.warding) rig.wardMesh.rotation.y += dt * 2.6;
+	if (input.hitFlash > 0) {
+		rig.robeMat.emissive.setHex(16733491);
+		rig.robeMat.emissiveIntensity = input.hitFlash * 5;
+	} else rig.robeMat.emissiveIntensity = 0;
 }
 /**
 * First-Person Dual Arcane Gauntlets Viewmodel mounted to Camera.
@@ -52809,13 +53167,33 @@ var DEFAULT_GRIMOIRE = [
 // src/game/engine.ts
 var _v1 = new Vector3();
 var _v2 = new Vector3();
+var _v3 = new Vector3();
+var _camPivot = new Vector3();
+var _camDesired = new Vector3();
+var _aimTarget = new Vector3();
 var _fwd = new Vector3();
 var _right = new Vector3();
+var _up = new Vector3();
 var _mat4 = new Matrix4();
 var _quat = new Quaternion();
 var _euler = new Euler(0, 0, 0, "YXZ");
 var _scale = new Vector3();
 var _tmpColor = new Color();
+var _animInput = {
+	vx: 0,
+	vy: 0,
+	vz: 0,
+	yaw: 0,
+	pitch: 0,
+	onGround: true,
+	charging: 0,
+	warding: false,
+	castRecoil: 0,
+	hitFlash: 0,
+	alive: true,
+	activeRuneHex: 16737326,
+	seed: 0
+};
 var FFA_SLOT_ACCENTS = [
 	14753096,
 	3718648,
@@ -52852,6 +53230,7 @@ var SanctumEngine = class {
 		this.braziers = [];
 		this.floaters = [];
 		this.fpHands = null;
+		this.localWizardRig = null;
 		this.remoteWizards = /* @__PURE__ */ new Map();
 		this.destructibles = /* @__PURE__ */ new Map();
 		this.powerups = /* @__PURE__ */ new Map();
@@ -52923,6 +53302,10 @@ var SanctumEngine = class {
 		this.selfAlive = true;
 		this.selfTeam = 0;
 		this.selfKills = 0;
+		this.selfShotsFired = 0;
+		this.selfShotsHit = 0;
+		this.selfBlocksDestroyed = 0;
+		this.selfDamageDealt = 0;
 		this.isHost = false;
 		this.playerPos = new Vector3(0, .52, 18.8);
 		this.playerVel = new Vector3();
@@ -52934,6 +53317,8 @@ var SanctumEngine = class {
 		this.lookDeadzone = 2;
 		this.lookSmoothing = .35;
 		this.invertY = false;
+		this.cameraPerspective = "first";
+		this.camThirdBlend = 0;
 		this.hapticsEnabled = true;
 		this.gyroEnabled = false;
 		this.gyroSensitivity = 1;
@@ -52952,6 +53337,7 @@ var SanctumEngine = class {
 		this.playerSlowTimer = 0;
 		this.playerBurnTimer = 0;
 		this.playerBurnTick = 0;
+		this.playerHitFlash = 0;
 		this.isCharging = false;
 		this.chargeTime = 0;
 		this.wardTimer = 0;
@@ -52963,11 +53349,20 @@ var SanctumEngine = class {
 		this.blinkCooldown = 0;
 		this.blinkMaxCooldown = 2.5;
 		this.blinkIframes = 0;
+		this.skill1Cooldown = 0;
+		this.skill1MaxCooldown = 7.5;
+		this.skill2Cooldown = 0;
+		this.skill2MaxCooldown = 11;
+		this.pendingVolleyShots = 0;
+		this.volleyShotTimer = 0;
+		this.volleyRune = "fulgur";
 		this.fovKick = 0;
 		this.hitMarkerTimer = 0;
 		this.parryBannerTimer = 0;
 		this.damageFlash = 0;
 		this.soloAiId = "ai_valen";
+		this.aiState = "duel";
+		this.aiStateTimer = 1.6;
 		this.aiStrafeDir = 1;
 		this.aiStrafeTimer = 1.6;
 		this.aiCastCooldown = 1.8;
@@ -52975,7 +53370,16 @@ var SanctumEngine = class {
 		this.aiWindupDuration = .58;
 		this.aiPendingSpell = null;
 		this.aiWardTimer = 0;
-		this.aiWardCooldown = 4.5;
+		this.aiWardCooldown = 5.5;
+		this.aiBlinkCooldown = 6.5;
+		this.aiJumpCooldown = 2.8;
+		this.aiSkillCooldown = 9;
+		this.aiCoverGoal = new Vector3();
+		this.aiHasCoverGoal = false;
+		this.aiEvaluatedProjectiles = /* @__PURE__ */ new Set();
+		this.aiOverdriveTimer = 0;
+		this.aiZephyrTimer = 0;
+		this.lanMatchStatsOverride = null;
 		this.keys = /* @__PURE__ */ new Set();
 		this.pointerLocked = false;
 		this.mouseDragLook = false;
@@ -53062,6 +53466,9 @@ var SanctumEngine = class {
 				else if (e.code === "Digit3") this.selectSlot(2);
 				else if (e.code === "KeyQ") this.cycleWeaveRune("left");
 				else if (e.code === "KeyE") this.cycleWeaveRune("right");
+				else if (e.code === "KeyR") this.triggerSkillVolley();
+				else if (e.code === "KeyC") this.triggerSkillBulwark();
+				else if (e.code === "KeyV") this.toggleCameraPerspective();
 			}
 		};
 		this.onKeyUp = (e) => {
@@ -53185,6 +53592,9 @@ var SanctumEngine = class {
 		this.fpHands = buildFirstPersonHands();
 		this.camera.add(this.fpHands.root);
 		this.fpHands.root.visible = false;
+		this.localWizardRig = buildWizardRig(this.textures, this.isSoftwareGl, 16096779, this.selfName, true);
+		this.localWizardRig.root.visible = false;
+		this.scene.add(this.localWizardRig.root);
 		this.syncHandGems();
 		await this.nextFrame();
 		if (this.disposed) return;
@@ -53589,6 +53999,7 @@ var SanctumEngine = class {
 			existing.slotIndex = data.slotIndex;
 			existing.team = data.team;
 			existing.pos.set(data.x, data.y, data.z);
+			existing.prevPos.set(data.x, data.y, data.z);
 			existing.targetPos.set(data.x, data.y, data.z);
 			existing.yaw = data.yaw;
 			existing.targetYaw = data.yaw;
@@ -53598,14 +54009,20 @@ var SanctumEngine = class {
 			existing.alive = data.alive ?? data.hp > 0;
 			existing.roundsWon = data.roundsWon ?? existing.roundsWon;
 			existing.kills = data.kills ?? existing.kills;
+			if (typeof data.shotsFired === "number") existing.shotsFired = data.shotsFired;
+			if (typeof data.shotsHit === "number") existing.shotsHit = data.shotsHit;
+			if (typeof data.blocksDestroyed === "number") existing.blocksDestroyed = data.blocksDestroyed;
+			if (typeof data.parries === "number") existing.parries = data.parries;
+			if (typeof data.damageDealt === "number") existing.damageDealt = data.damageDealt;
 			existing.isHost = Boolean(data.isHost);
 			existing.rig.root.position.copy(existing.pos);
 			existing.rig.root.visible = existing.alive;
+			if (existing.alive) existing.rig.deathProgress = 0;
 			if (needsLabelRefresh) updateWizardNameplate(existing.rig, existing.name, accent);
 			return existing;
 		}
 		if (!this.textures) throw new Error("Textures not yet loaded");
-		const rig = buildWizardRig(this.textures, this.isSoftwareGl, accent, data.name);
+		const rig = buildWizardRig(this.textures, this.isSoftwareGl, accent, data.name, false);
 		rig.root.position.set(data.x, data.y, data.z);
 		rig.root.visible = data.alive ?? data.hp > 0;
 		this.scene.add(rig.root);
@@ -53615,19 +54032,28 @@ var SanctumEngine = class {
 			slotIndex: data.slotIndex,
 			team: data.team,
 			pos: new Vector3(data.x, data.y, data.z),
+			prevPos: new Vector3(data.x, data.y, data.z),
 			targetPos: new Vector3(data.x, data.y, data.z),
 			vel: new Vector3(),
 			yaw: data.yaw,
 			targetYaw: data.yaw,
+			pitch: 0,
+			onGround: true,
 			hp: data.hp,
 			maxHp: data.maxHp,
 			shield: data.shield ?? 0,
 			alive: data.alive ?? data.hp > 0,
 			warding: false,
 			charging: 0,
+			castRecoil: 0,
 			activeRune: "ignis",
 			roundsWon: data.roundsWon ?? 0,
 			kills: data.kills ?? 0,
+			shotsFired: data.shotsFired ?? 0,
+			shotsHit: data.shotsHit ?? 0,
+			blocksDestroyed: data.blocksDestroyed ?? 0,
+			parries: data.parries ?? 0,
+			damageDealt: data.damageDealt ?? 0,
 			isHost: Boolean(data.isHost),
 			slowTimer: 0,
 			hitFlash: 0,
@@ -53652,7 +54078,6 @@ var SanctumEngine = class {
 			shield: 0,
 			alive: true,
 			roundsWon: this.rivalRounds,
-			kills: 0,
 			isHost: false
 		});
 	}
@@ -53728,6 +54153,11 @@ var SanctumEngine = class {
 			this.selfTeam = 0;
 			this.selfAlive = true;
 			this.selfKills = 0;
+			this.selfShotsFired = 0;
+			this.selfShotsHit = 0;
+			this.selfBlocksDestroyed = 0;
+			this.selfDamageDealt = 0;
+			this.lanMatchStatsOverride = null;
 			this.isHost = true;
 			this.roundNumber = 1;
 			this.playerRounds = 0;
@@ -53738,12 +54168,13 @@ var SanctumEngine = class {
 			this.roundWinnerLabel = null;
 			this.matchWinnerLabel = null;
 			this.feed = [];
+			this.syncLocalWizardAccent();
 			this.clearRemoteWizards();
 			this.ensureSoloAiWizard();
 			this.resetRoundEntities(0, false);
 			this.phase = "playing";
-			if (this.fpHands) this.fpHands.root.visible = true;
-			this.pushFeed("Duel begun — Parry, shatter cover, or claim relics!", "#f59e0b");
+			this.syncViewVisibility();
+			this.pushFeed("Duel begun — Parry, use Volley [R] / Bulwark [C], or toggle 3P [V]!", "#f59e0b");
 			this.requestPointerLockSafe();
 			this.emitHud();
 		};
@@ -53829,6 +54260,8 @@ var SanctumEngine = class {
 		this.phase = "title";
 		this.mode = "solo";
 		if (this.fpHands) this.fpHands.root.visible = false;
+		if (this.localWizardRig) this.localWizardRig.root.visible = false;
+		this.pendingVolleyShots = 0;
 		this.clearProjectiles();
 		this.clearNovas();
 		this.clearMeteors();
@@ -53893,6 +54326,32 @@ var SanctumEngine = class {
 		if (typeof opts.deadzone === "number") this.lookDeadzone = MathUtils.clamp(opts.deadzone, 0, 24);
 		this.lookSmoothing = MathUtils.clamp(opts.smoothing, 0, 1);
 		this.invertY = Boolean(opts.invertY);
+		if (opts.perspective === "first" || opts.perspective === "third") {
+			this.cameraPerspective = opts.perspective;
+			this.syncViewVisibility();
+		}
+	}
+	setCameraPerspective(perspective) {
+		if (this.cameraPerspective === perspective) return;
+		this.cameraPerspective = perspective;
+		this.syncViewVisibility();
+		this.emitHud();
+	}
+	toggleCameraPerspective() {
+		const next = this.cameraPerspective === "first" ? "third" : "first";
+		this.setCameraPerspective(next);
+		return next;
+	}
+	syncLocalWizardAccent() {
+		if (!this.localWizardRig) return;
+		const accent = this.mode === "lan" && this.lanMode === "teams" ? TEAM_ACCENTS[this.selfTeam] : 16096779;
+		this.localWizardRig.accentClothMat.color.setHex(accent);
+	}
+	syncViewVisibility() {
+		const isPlayingAlive = (this.phase === "playing" || this.phase === "paused" || this.phase === "round_over") && this.selfAlive;
+		const showThird = isPlayingAlive && (this.cameraPerspective === "third" || this.camThirdBlend > .16);
+		if (this.fpHands) this.fpHands.root.visible = isPlayingAlive && !showThird;
+		if (this.localWizardRig) this.localWizardRig.root.visible = showThird;
 	}
 	setDeviceSettings(opts) {
 		this.hapticsEnabled = Boolean(opts.hapticsEnabled);
@@ -53987,6 +54446,82 @@ var SanctumEngine = class {
 		if (this.phase !== "playing" || !this.selfAlive) return;
 		this.jumpBufferTimer = .13;
 	}
+	/**
+	* Separate Skill 1 (Key R / Touch Button): Starfall Volley
+	* Rapid 3-bolt arcane barrage with zero mana cost & 7.5s cooldown.
+	*/
+	triggerSkillVolley() {
+		if (this.phase !== "playing" || !this.selfAlive || this.isLoadingArena) return;
+		sanctumAudio.unlock();
+		if (this.skill1Cooldown > 0) return;
+		this.skill1Cooldown = this.skill1MaxCooldown;
+		this.volleyRune = this.computedSpells[this.activeSlot].recipe.runeA;
+		this.pendingVolleyShots = 3;
+		this.volleyShotTimer = 0;
+		this.recoilKick = .24;
+		this.shakeTrauma = Math.min(1, this.shakeTrauma + .16);
+		sanctumAudio.playSkillVolley();
+		triggerHaptic("cast", this.hapticsEnabled);
+		this.pushFeed("Starfall Volley unleashed!", RUNE_META[this.volleyRune].color);
+		this.emitHud();
+	}
+	/**
+	* Separate Skill 2 (Key C / Touch Button): Runic Bulwark
+	* Summons a destructible stone barrier ahead, grants +22 temporary Shield,
+	* and emits a defensive shockwave pushing nearby rivals away (11s cooldown).
+	*/
+	triggerSkillBulwark() {
+		if (this.phase !== "playing" || !this.selfAlive || this.isLoadingArena) return;
+		sanctumAudio.unlock();
+		if (this.skill2Cooldown > 0) return;
+		this.skill2Cooldown = this.skill2MaxCooldown;
+		this.recoilKick = .26;
+		this.shakeTrauma = Math.min(1, this.shakeTrauma + .22);
+		this.playerShield = Math.min(this.playerMaxShield, this.playerShield + 22);
+		sanctumAudio.playSkillBulwark();
+		triggerHaptic("pickup", this.hapticsEnabled);
+		_fwd.set(-Math.sin(this.playerYaw), 0, -Math.cos(this.playerYaw)).normalize();
+		const bx = this.playerPos.x + _fwd.x * 3.8;
+		const bz = this.playerPos.z + _fwd.z * 3.8;
+		if (Math.hypot(bx, bz) < 23.5) {
+			const bp = {
+				id: `bulwark-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+				kind: "bastion",
+				x: bx,
+				y: groundHeightAt(bx, bz, this.arenaId),
+				z: bz,
+				width: 3.5,
+				height: 2.35,
+				depth: .92,
+				rotY: this.playerYaw,
+				maxHp: 110,
+				hp: 110,
+				destroyed: false
+			};
+			this.spawnSingleDestructible(bp);
+			if (this.mode === "lan" && this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({
+				type: "block:spawn",
+				block: bp
+			}));
+		}
+		this.spawnNovaRing(this.playerPos, 4.4, 3718648, 16436245);
+		this.spawnBurst(this.playerPos.x, this.playerPos.y + 1, this.playerPos.z, 3718648, 22, 6.5);
+		for (const target of this.remoteWizards.values()) {
+			if (!target.alive) continue;
+			if (this.mode === "lan" && this.lanMode === "teams" && target.team === this.selfTeam) continue;
+			const dx = target.pos.x - this.playerPos.x;
+			const dz = target.pos.z - this.playerPos.z;
+			const d = Math.hypot(dx, dz);
+			if (d < 4.8 && d > .01) {
+				const push = (1 - d / 4.8) * 11;
+				target.vel.x += dx / d * push;
+				target.vel.z += dz / d * push;
+			}
+		}
+		if (this.mode === "lan" && this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ type: "skill:bulwark" }));
+		this.pushFeed("Runic Bulwark raised (+22 Shield)!", "#38bdf8");
+		this.emitHud();
+	}
 	requestPointerLockSafe() {
 		try {
 			const el = this.renderer.domElement;
@@ -54038,6 +54573,15 @@ var SanctumEngine = class {
 			this.playerRounds = 0;
 			this.rivalRounds = 0;
 			this.selfKills = 0;
+			this.selfShotsFired = 0;
+			this.selfShotsHit = 0;
+			this.selfBlocksDestroyed = 0;
+			this.selfDamageDealt = 0;
+			this.parryCount = 0;
+			this.skill1Cooldown = 0;
+			this.skill2Cooldown = 0;
+			this.pendingVolleyShots = 0;
+			this.lanMatchStatsOverride = null;
 			this.matchWinner = null;
 			this.roundWinner = null;
 			this.roundWinnerLabel = null;
@@ -54096,10 +54640,16 @@ var SanctumEngine = class {
 							this.selfAlive = p.alive !== false;
 							this.playerRounds = Number(p.roundsWon ?? 0);
 							this.selfKills = Number(p.kills ?? 0);
+							this.selfShotsFired = Number(p.shotsFired ?? 0);
+							this.selfShotsHit = Number(p.shotsHit ?? 0);
+							this.selfBlocksDestroyed = Number(p.blocksDestroyed ?? 0);
+							this.parryCount = Number(p.parries ?? 0);
+							this.selfDamageDealt = Number(p.damageDealt ?? 0);
 						} else if (pid) this.applyRemotePlayerRecord(p);
 					}
 					this.phase = "playing";
-					if (this.fpHands) this.fpHands.root.visible = this.selfAlive;
+					this.syncLocalWizardAccent();
+					this.syncViewVisibility();
 					this.pushFeed(`Joined LAN Arena ${this.roomCode}`, "#38bdf8");
 					this.requestPointerLockSafe();
 					this.emitHud();
@@ -54136,8 +54686,10 @@ var SanctumEngine = class {
 		if (type === "player:team") {
 			const id = String(msg.id ?? "");
 			const team = Number(msg.team ?? 0) === 1 ? 1 : 0;
-			if (id === this.selfLanId) this.selfTeam = team;
-			else {
+			if (id === this.selfLanId) {
+				this.selfTeam = team;
+				this.syncLocalWizardAccent();
+			} else {
 				const w = this.remoteWizards.get(id);
 				if (w) {
 					w.team = team;
@@ -54152,6 +54704,7 @@ var SanctumEngine = class {
 			if (!w) return;
 			w.targetPos.set(Number(msg.x ?? w.targetPos.x), Number(msg.y ?? w.targetPos.y), Number(msg.z ?? w.targetPos.z));
 			w.targetYaw = Number(msg.yaw ?? w.targetYaw);
+			w.pitch = Number(msg.pitch ?? w.pitch);
 			w.warding = Boolean(msg.warding);
 			w.charging = Number(msg.charging ?? 0);
 			if (typeof msg.activeRune === "string") w.activeRune = msg.activeRune;
@@ -54167,6 +54720,12 @@ var SanctumEngine = class {
 			const vel = new Vector3(velArr[0], velArr[1], velArr[2]);
 			const ownerId = String(msg.ownerId ?? "remote");
 			const ownerTeam = Number(msg.ownerTeam ?? 1) === 1 ? 1 : 0;
+			const caster = this.remoteWizards.get(ownerId);
+			if (caster) {
+				caster.castRecoil = .3;
+				if (type === "spell:cast") caster.shotsFired += 1;
+				else caster.parries += 1;
+			}
 			this.spawnProjectile("remote", ownerId, ownerTeam, spell, origin, vel, Number(msg.charge ?? 0), type === "spell:parry");
 			sanctumAudio.playCast(spell.recipe.runeA, Number(msg.charge ?? 0));
 			return;
@@ -54174,6 +54733,12 @@ var SanctumEngine = class {
 		if (type === "spell:nova") {
 			const originArr = msg.origin;
 			if (!originArr) return;
+			const ownerId = String(msg.ownerId ?? "");
+			const caster = this.remoteWizards.get(ownerId);
+			if (caster) {
+				caster.castRecoil = .34;
+				caster.shotsFired += 1;
+			}
 			this.spawnNovaRing(new Vector3(originArr[0], originArr[1], originArr[2]), Number(msg.radius ?? 8), Number(msg.primaryHex ?? 15485081), Number(msg.secondaryHex ?? 16737326));
 			sanctumAudio.playImpact(true, false);
 			return;
@@ -54186,8 +54751,15 @@ var SanctumEngine = class {
 			vis.blueprint.hp = Number(msg.hp ?? vis.blueprint.hp);
 			vis.blueprint.destroyed = Boolean(msg.destroyed);
 			vis.hitFlash = .2;
-			if (vis.blueprint.destroyed && !wasDestroyed) this.shatterDestructibleVisual(vis, msg.rune ?? "ignis");
-			else this.updateBlockDamageVisual(vis);
+			if (vis.blueprint.destroyed && !wasDestroyed) {
+				const attackerId = String(msg.attackerId ?? "");
+				if (attackerId === this.selfLanId) this.selfBlocksDestroyed += 1;
+				else if (attackerId) {
+					const w = this.remoteWizards.get(attackerId);
+					if (w) w.blocksDestroyed += 1;
+				}
+				this.shatterDestructibleVisual(vis, msg.rune ?? "ignis");
+			} else this.updateBlockDamageVisual(vis);
 			return;
 		}
 		if (type === "block:spawn") {
@@ -54273,18 +54845,28 @@ var SanctumEngine = class {
 				this.playerShield = shield;
 				this.selfAlive = alive;
 				if (!alive) {
-					if (this.fpHands) this.fpHands.root.visible = false;
+					this.syncViewVisibility();
 					this.resetMovementAndInputState();
 				}
-				this.damageFlash = Math.min(1, this.damageFlash + .65);
-				this.shakeTrauma = Math.min(1, this.shakeTrauma + .45);
-				sanctumAudio.playHitConfirm(true);
-				triggerHaptic("damage", this.hapticsEnabled);
-				const kb = msg.knockback;
-				if (kb) {
-					this.playerVel.x += kb[0];
-					this.playerVel.y += kb[1];
-					this.playerVel.z += kb[2];
+				if (dmg > 0) {
+					this.playerHitFlash = .25;
+					this.damageFlash = Math.min(1, this.damageFlash + .65);
+					this.shakeTrauma = Math.min(1, this.shakeTrauma + .45);
+					sanctumAudio.playHitConfirm(true);
+					triggerHaptic("damage", this.hapticsEnabled);
+					const kb = msg.knockback;
+					if (kb) {
+						this.playerVel.x += kb[0];
+						this.playerVel.y += kb[1];
+						this.playerVel.z += kb[2];
+					}
+					if (attackerId && attackerId !== this.selfLanId) {
+						const att = this.remoteWizards.get(attackerId);
+						if (att) {
+							att.shotsHit += 1;
+							att.damageDealt += dmg;
+						}
+					}
 				}
 			} else {
 				const target = this.remoteWizards.get(targetId);
@@ -54293,18 +54875,25 @@ var SanctumEngine = class {
 					target.hp = hp;
 					target.shield = shield;
 					target.alive = alive;
-					target.hitFlash = .22;
-					target.rig.root.visible = alive;
-					if (attackerId === this.selfLanId) {
+					if (dmg > 0) target.hitFlash = .24;
+					if (attackerId === this.selfLanId && dmg > 0) {
+						this.selfDamageDealt += dmg;
 						this.hitMarkerTimer = .24;
 						sanctumAudio.playHitConfirm(false);
 						triggerHaptic("hit", this.hapticsEnabled);
-						if (dmg > 0) this.pushFeed(`Hit ${target.name} for ${Math.round(dmg)}`, "#fbbf24");
+						this.pushFeed(`Hit ${target.name} for ${Math.round(dmg)}`, "#fbbf24");
 						if (wasAlive && !alive) {
 							this.selfKills += 1;
 							this.spawnBurst(target.pos.x, target.pos.y + 1.1, target.pos.z, 16096779, 28, 9);
 						}
-					} else if (wasAlive && !alive) this.spawnBurst(target.pos.x, target.pos.y + 1.1, target.pos.z, 16096779, 24, 8);
+					} else if (dmg > 0) {
+						const att = this.remoteWizards.get(attackerId);
+						if (att) {
+							att.shotsHit += 1;
+							att.damageDealt += dmg;
+						}
+						if (wasAlive && !alive) this.spawnBurst(target.pos.x, target.pos.y + 1.1, target.pos.z, 16096779, 24, 8);
+					}
 				}
 			}
 			this.emitHud();
@@ -54318,14 +54907,60 @@ var SanctumEngine = class {
 			const tr = msg.teamRounds;
 			if (tr && tr.length === 2) this.teamRounds = [Number(tr[0]), Number(tr[1])];
 			const scores = msg.scores ?? [];
-			for (const s of scores) if (s.id === this.selfLanId) {
-				this.playerRounds = s.roundsWon;
-				if (typeof s.kills === "number") this.selfKills = s.kills;
-			} else {
-				const w = this.remoteWizards.get(s.id);
-				if (w) {
-					w.roundsWon = s.roundsWon;
-					if (typeof s.kills === "number") w.kills = s.kills;
+			const parsedStats = [];
+			for (const s of scores) {
+				const shotsFired = Number(s.shotsFired ?? 0);
+				const shotsHit = Number(s.shotsHit ?? 0);
+				const accuracy = shotsFired > 0 ? Math.min(100, Math.round(shotsHit / shotsFired * 100)) : 0;
+				if (s.id === this.selfLanId) {
+					this.playerRounds = s.roundsWon;
+					if (typeof s.kills === "number") this.selfKills = s.kills;
+					if (typeof s.shotsFired === "number") this.selfShotsFired = s.shotsFired;
+					if (typeof s.shotsHit === "number") this.selfShotsHit = s.shotsHit;
+					if (typeof s.blocksDestroyed === "number") this.selfBlocksDestroyed = s.blocksDestroyed;
+					if (typeof s.parries === "number") this.parryCount = s.parries;
+					if (typeof s.damageDealt === "number") this.selfDamageDealt = s.damageDealt;
+					parsedStats.push({
+						id: s.id,
+						name: String(s.name ?? this.selfName),
+						slotIndex: Number(s.slotIndex ?? this.selfSlotIndex),
+						team: Number(s.team ?? this.selfTeam) === 1 ? 1 : 0,
+						isSelf: true,
+						roundsWon: s.roundsWon,
+						kills: this.selfKills,
+						shotsFired: this.selfShotsFired,
+						shotsHit: this.selfShotsHit,
+						accuracy,
+						blocksDestroyed: this.selfBlocksDestroyed,
+						parries: this.parryCount,
+						damageDealt: Math.round(this.selfDamageDealt)
+					});
+				} else {
+					const w = this.remoteWizards.get(s.id);
+					if (w) {
+						w.roundsWon = s.roundsWon;
+						if (typeof s.kills === "number") w.kills = s.kills;
+						if (typeof s.shotsFired === "number") w.shotsFired = s.shotsFired;
+						if (typeof s.shotsHit === "number") w.shotsHit = s.shotsHit;
+						if (typeof s.blocksDestroyed === "number") w.blocksDestroyed = s.blocksDestroyed;
+						if (typeof s.parries === "number") w.parries = s.parries;
+						if (typeof s.damageDealt === "number") w.damageDealt = s.damageDealt;
+					}
+					parsedStats.push({
+						id: s.id,
+						name: String(s.name ?? w?.name ?? "Rival Wizard"),
+						slotIndex: Number(s.slotIndex ?? w?.slotIndex ?? 1),
+						team: Number(s.team ?? w?.team ?? 1) === 1 ? 1 : 0,
+						isSelf: false,
+						roundsWon: s.roundsWon,
+						kills: Number(s.kills ?? w?.kills ?? 0),
+						shotsFired,
+						shotsHit,
+						accuracy,
+						blocksDestroyed: Number(s.blocksDestroyed ?? w?.blocksDestroyed ?? 0),
+						parries: Number(s.parries ?? w?.parries ?? 0),
+						damageDealt: Math.round(Number(s.damageDealt ?? w?.damageDealt ?? 0))
+					});
 				}
 			}
 			const won = this.lanMode === "teams" ? winnerTeam === this.selfTeam : winnerId === this.selfLanId;
@@ -54334,6 +54969,7 @@ var SanctumEngine = class {
 			this.resetMovementAndInputState();
 			sanctumAudio.playRoundEnd(won);
 			if (matchOver) {
+				if (parsedStats.length > 0) this.lanMatchStatsOverride = parsedStats;
 				this.matchWinner = won ? "player" : "rival";
 				this.matchWinnerLabel = winnerLabel;
 				this.phase = "match_over";
@@ -54364,6 +55000,8 @@ var SanctumEngine = class {
 				aether: 0,
 				zephyr: 0
 			};
+			this.pendingVolleyShots = 0;
+			this.lanMatchStatsOverride = null;
 			this.loadArenaAsync(newArena, {
 				blocksOverride: blocks,
 				showOverlay: arenaChanged,
@@ -54389,6 +55027,11 @@ var SanctumEngine = class {
 							this.selfAlive = true;
 							this.playerRounds = Number(p.roundsWon ?? 0);
 							this.selfKills = Number(p.kills ?? 0);
+							this.selfShotsFired = Number(p.shotsFired ?? 0);
+							this.selfShotsHit = Number(p.shotsHit ?? 0);
+							this.selfBlocksDestroyed = Number(p.blocksDestroyed ?? 0);
+							this.parryCount = Number(p.parries ?? 0);
+							this.selfDamageDealt = Number(p.damageDealt ?? 0);
 							this.slotCooldowns = [
 								0,
 								0,
@@ -54396,7 +55039,13 @@ var SanctumEngine = class {
 							];
 							this.wardCooldown = 0;
 							this.blinkCooldown = 0;
-						} else if (pid) this.applyRemotePlayerRecord(p);
+							this.skill1Cooldown = 0;
+							this.skill2Cooldown = 0;
+						} else if (pid) {
+							const actor = this.applyRemotePlayerRecord(p);
+							actor.rig.deathProgress = 0;
+							actor.rig.root.visible = true;
+						}
 					}
 					for (const id of Array.from(this.remoteWizards.keys())) if (!activeIds.has(id)) {
 						const w = this.remoteWizards.get(id);
@@ -54409,7 +55058,8 @@ var SanctumEngine = class {
 					this.roundWinnerLabel = null;
 					this.matchWinnerLabel = null;
 					this.phase = "playing";
-					if (this.fpHands) this.fpHands.root.visible = true;
+					this.syncLocalWizardAccent();
+					this.syncViewVisibility();
 					this.pushFeed(`Round ${this.roundNumber} — Fight!`, "#f59e0b");
 					this.emitHud();
 				}
@@ -54432,7 +55082,12 @@ var SanctumEngine = class {
 			alive: p.alive !== false,
 			roundsWon: Number(p.roundsWon ?? 0),
 			kills: Number(p.kills ?? 0),
-			isHost: Boolean(p.isHost)
+			isHost: Boolean(p.isHost),
+			shotsFired: Number(p.shotsFired ?? 0),
+			shotsHit: Number(p.shotsHit ?? 0),
+			blocksDestroyed: Number(p.blocksDestroyed ?? 0),
+			parries: Number(p.parries ?? 0),
+			damageDealt: Number(p.damageDealt ?? 0)
 		});
 	}
 	resetRoundEntities(playerSlot, rebuildBlocksAsync = true) {
@@ -54470,6 +55125,11 @@ var SanctumEngine = class {
 		this.wardTimer = 0;
 		this.wardCooldown = 0;
 		this.blinkCooldown = 0;
+		this.skill1Cooldown = 0;
+		this.skill2Cooldown = 0;
+		this.pendingVolleyShots = 0;
+		this.volleyShotTimer = 0;
+		this.playerHitFlash = 0;
 		this.slotCooldowns = [
 			0,
 			0,
@@ -54477,6 +55137,7 @@ var SanctumEngine = class {
 		];
 		const ai = this.ensureSoloAiWizard();
 		ai.pos.set(rSpawn.x, groundHeightAt(rSpawn.x, rSpawn.z, this.arenaId), rSpawn.z);
+		ai.prevPos.copy(ai.pos);
 		ai.targetPos.copy(ai.pos);
 		ai.vel.set(0, 0, 0);
 		ai.yaw = rSpawn.yaw;
@@ -54484,18 +55145,35 @@ var SanctumEngine = class {
 		ai.hp = ai.maxHp;
 		ai.shield = 0;
 		ai.alive = true;
+		ai.onGround = true;
 		ai.warding = false;
 		ai.charging = 0;
+		ai.castRecoil = 0;
+		ai.hitFlash = 0;
 		ai.slowTimer = 0;
 		ai.roundsWon = this.rivalRounds;
+		ai.rig.deathProgress = 0;
 		ai.rig.root.position.copy(ai.pos);
 		ai.rig.root.visible = true;
 		this.aiWindupTimer = 0;
 		this.aiPendingSpell = null;
 		this.aiCastCooldown = 1.6;
+		this.aiWardTimer = 0;
+		this.aiWardCooldown = 5.5;
+		this.aiBlinkCooldown = 6.5;
+		this.aiJumpCooldown = 2.6;
+		this.aiSkillCooldown = 7;
+		this.aiState = "duel";
+		this.aiStateTimer = 2.4;
+		this.aiHasCoverGoal = false;
+		this.aiOverdriveTimer = 0;
+		this.aiZephyrTimer = 0;
+		this.aiEvaluatedProjectiles.clear();
 		this.roundTimer = 120;
 		this.roundWinner = null;
 		this.roundWinnerLabel = null;
+		this.syncLocalWizardAccent();
+		this.syncViewVisibility();
 	}
 	finishSoloRound(winner) {
 		if (this.phase !== "playing") return;
@@ -54820,6 +55498,80 @@ var SanctumEngine = class {
 		});
 		this.spawnFlash(origin.x, origin.y + 1.2, origin.z, primaryHex, 9.5, .28);
 	}
+	computeAimTargetPoint(out) {
+		_euler.set(this.playerPitch, this.playerYaw, 0, "YXZ");
+		_fwd.set(0, 0, -1).applyEuler(_euler).normalize();
+		const camPos = this.camera.position;
+		const maxDist = 65;
+		const step = .85;
+		for (let d = 2; d <= maxDist; d += step) {
+			out.copy(camPos).addScaledVector(_fwd, d);
+			for (const w of this.remoteWizards.values()) {
+				if (!w.alive || w.hp <= 0) continue;
+				if (this.mode === "lan" && this.lanMode === "teams" && w.team === this.selfTeam) continue;
+				if (Math.hypot(out.x - w.pos.x, out.y - (w.pos.y + 1.15), out.z - w.pos.z) < 1.15) return out;
+			}
+			if (this.checkPointInDestructible(out, .25)) return out;
+			const gY = groundHeightAt(out.x, out.z, this.arenaId);
+			if (out.y <= gY + .15 && Math.hypot(out.x, out.z) <= 27.5) return out;
+		}
+		return out.copy(camPos).addScaledVector(_fwd, maxDist);
+	}
+	fireVolleyBolt(shotIndex) {
+		const recipe = {
+			id: "starfall_volley",
+			runeA: this.volleyRune,
+			runeB: "fulgur",
+			shape: "lance",
+			augment: "swiftcast"
+		};
+		const volleySpell = {
+			...computeSpell(recipe),
+			name: "Starfall Volley",
+			damage: 11,
+			structureDamage: 16,
+			blastRadius: 1.7,
+			speed: 44,
+			projectileRadius: .22,
+			knockback: 3.5,
+			isBeamLike: true
+		};
+		this.selfShotsFired += 1;
+		this.recoilKick = Math.max(this.recoilKick, .16);
+		_euler.set(this.playerPitch, this.playerYaw, 0, "YXZ");
+		_fwd.set(0, 0, -1).applyEuler(_euler).normalize();
+		_right.set(1, 0, 0).applyEuler(_euler).normalize();
+		const spreadOffset = (shotIndex - 1) * .032;
+		let origin;
+		let velocity;
+		if (this.camThirdBlend > .35) {
+			this.computeAimTargetPoint(_aimTarget);
+			origin = new Vector3(this.playerPos.x + _right.x * .48 + _fwd.x * .72, this.playerPos.y + 1.44, this.playerPos.z + _right.z * .48 + _fwd.z * .72);
+			velocity = _aimTarget.clone().sub(origin).normalize().addScaledVector(_right, spreadOffset).normalize().multiplyScalar(volleySpell.speed);
+		} else {
+			origin = new Vector3(this.playerPos.x + _fwd.x * .9 + _right.x * ((shotIndex - 1) * .22), this.playerPos.y + this.playerHeight - .16 + _fwd.y * .6, this.playerPos.z + _fwd.z * .9 + _right.z * ((shotIndex - 1) * .22));
+			velocity = _fwd.clone().addScaledVector(_right, spreadOffset).normalize().multiplyScalar(volleySpell.speed);
+		}
+		const projId = `sv_${Date.now()}_${shotIndex}_${Math.random().toString(36).slice(2, 5)}`;
+		this.spawnProjectile("player", this.selfLanId ?? "self", this.selfTeam, volleySpell, origin, velocity, .1, false, projId);
+		if (shotIndex > 0) sanctumAudio.playCast(this.volleyRune, .1);
+		if (this.mode === "lan" && this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({
+			type: "spell:cast",
+			spellId: projId,
+			origin: [
+				origin.x,
+				origin.y,
+				origin.z
+			],
+			velocity: [
+				velocity.x,
+				velocity.y,
+				velocity.z
+			],
+			recipe,
+			charge: .1
+		}));
+	}
 	firePlayerSpell() {
 		const spell = this.computedSpells[this.activeSlot];
 		if (this.slotCooldowns[this.activeSlot] > 0) return;
@@ -54832,9 +55584,11 @@ var SanctumEngine = class {
 		this.slotCooldowns[this.activeSlot] = spell.cooldown;
 		this.recoilKick = .2 + chargeRatio * .14;
 		this.shakeTrauma = Math.min(1, this.shakeTrauma + .14 + chargeRatio * .12);
+		this.selfShotsFired += 1;
 		triggerHaptic("cast", this.hapticsEnabled);
 		_euler.set(this.playerPitch, this.playerYaw, 0, "YXZ");
 		_fwd.set(0, 0, -1).applyEuler(_euler).normalize();
+		_right.set(1, 0, 0).applyEuler(_euler).normalize();
 		if (spell.spawnsBastion) {
 			const dist = 4.6;
 			const bx = this.playerPos.x + _fwd.x * dist;
@@ -54871,7 +55625,7 @@ var SanctumEngine = class {
 			sanctumAudio.playImpact(true, false);
 			const dmgBoost = (1 + chargeRatio * .35) * (this.buffs.overdrive > 0 ? 1.35 : 1);
 			this.applyBlastToBlocks(origin, radius, spell.structureDamage * dmgBoost, spell, true);
-			this.applyBlastToRemoteWizards(origin, radius, spell.damage * dmgBoost, spell);
+			if (this.applyBlastToRemoteWizards(origin, radius, spell.damage * dmgBoost, spell)) this.selfShotsHit += 1;
 			if (this.mode === "lan" && this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({
 				type: "spell:nova",
 				origin: [
@@ -54886,9 +55640,17 @@ var SanctumEngine = class {
 			this.emitHud();
 			return;
 		}
-		const origin = new Vector3(this.playerPos.x + _fwd.x * .85, this.playerPos.y + this.playerHeight - .18 + _fwd.y * .65, this.playerPos.z + _fwd.z * .85);
 		const speed = spell.speed * (1 + chargeRatio * .22);
-		const velocity = _fwd.clone().multiplyScalar(speed);
+		let origin;
+		let velocity;
+		if (this.camThirdBlend > .35) {
+			this.computeAimTargetPoint(_aimTarget);
+			origin = new Vector3(this.playerPos.x + _right.x * .48 + _fwd.x * .72, this.playerPos.y + 1.46, this.playerPos.z + _right.z * .48 + _fwd.z * .72);
+			velocity = _aimTarget.clone().sub(origin).normalize().multiplyScalar(speed);
+		} else {
+			origin = new Vector3(this.playerPos.x + _fwd.x * .85, this.playerPos.y + this.playerHeight - .18 + _fwd.y * .65, this.playerPos.z + _fwd.z * .85);
+			velocity = _fwd.clone().multiplyScalar(speed);
+		}
 		if (spell.recipe.shape === "mortar") velocity.y += 5.8;
 		const projId = `p_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 		this.spawnProjectile("player", this.selfLanId ?? "self", this.selfTeam, spell, origin, velocity, chargeRatio, false, projId);
@@ -54943,7 +55705,8 @@ var SanctumEngine = class {
 			age: 0,
 			maxAge: 4.5,
 			mesh: group,
-			reflected
+			reflected,
+			didHitWizard: false
 		});
 	}
 	clearProjectiles() {
@@ -54983,6 +55746,11 @@ var SanctumEngine = class {
 					if (bp.hp <= 0) {
 						bp.destroyed = true;
 						shatteredAny = true;
+						if (fromPlayer) this.selfBlocksDestroyed += 1;
+						else {
+							const ai = this.remoteWizards.get(this.soloAiId);
+							if (ai) ai.blocksDestroyed += 1;
+						}
 						this.shatterDestructibleVisual(vis, spell.recipe.runeA);
 						if (bp.kind === "obelisk" && fromPlayer) {
 							this.playerMana = Math.min(this.playerMaxMana, this.playerMana + 40);
@@ -54995,15 +55763,18 @@ var SanctumEngine = class {
 		return shatteredAny;
 	}
 	applyBlastToRemoteWizards(hitPos, blastRadius, directWizardDmg, spell) {
+		let hitAny = false;
 		for (const target of this.remoteWizards.values()) {
 			if (!target.alive || target.hp <= 0) continue;
 			if (this.mode === "lan" && this.lanMode === "teams" && target.team === this.selfTeam) continue;
 			const rDist = Math.hypot(hitPos.x - target.pos.x, hitPos.y - (target.pos.y + 1.05), hitPos.z - target.pos.z);
 			if (rDist > blastRadius + .65) continue;
+			hitAny = true;
 			const falloff = rDist < 1.15 ? 1 : MathUtils.clamp(1 - rDist / (blastRadius + .85), .25, .9);
 			let dmg = directWizardDmg * falloff;
 			if (target.warding) {
 				dmg *= .3;
+				if (this.mode === "solo") target.parries += 1;
 				this.spawnBurst(target.pos.x, target.pos.y + 1.1, target.pos.z, 3718648, 12, 5);
 			}
 			const isPull = spell.pullForce > spell.knockback;
@@ -55028,8 +55799,15 @@ var SanctumEngine = class {
 					]
 				}));
 			} else {
-				target.hp = Math.max(0, target.hp - dmg);
-				target.hitFlash = .22;
+				let remaining = dmg;
+				if (target.shield > 0) {
+					const absorbed = Math.min(target.shield, remaining);
+					target.shield -= absorbed;
+					remaining -= absorbed;
+				}
+				target.hp = Math.max(0, target.hp - remaining);
+				this.selfDamageDealt += dmg;
+				target.hitFlash = .24;
 				this.hitMarkerTimer = .24;
 				if (spell.slowDuration > 0) target.slowTimer = Math.max(target.slowTimer, spell.slowDuration);
 				target.vel.x += kbDir.x * forceMag * .5;
@@ -55043,7 +55821,6 @@ var SanctumEngine = class {
 				if (dmg >= 22) this.hitstopTimer = .045;
 				if (target.hp <= 0) {
 					target.alive = false;
-					target.rig.root.visible = false;
 					this.selfKills += 1;
 					this.pushFeed(`Banished ${target.name} with ${spell.name}!`, spell.primaryColor);
 					this.spawnBurst(target.pos.x, target.pos.y + 1.1, target.pos.z, 16096779, 32, 9);
@@ -55051,6 +55828,7 @@ var SanctumEngine = class {
 				}
 			}
 		}
+		return hitAny;
 	}
 	applyLocalPlayerDamage(rawDmg, sourceName, impactPos, knockbackMag, isPull = false) {
 		let remaining = rawDmg;
@@ -55060,6 +55838,7 @@ var SanctumEngine = class {
 			remaining -= absorbed;
 		}
 		this.playerHp = Math.max(0, this.playerHp - remaining);
+		this.playerHitFlash = .25;
 		this.damageFlash = Math.min(1, this.damageFlash + .65);
 		this.shakeTrauma = Math.min(1, this.shakeTrauma + .45);
 		sanctumAudio.playHitConfirm(true);
@@ -55074,6 +55853,8 @@ var SanctumEngine = class {
 		if (this.playerHp <= 0) {
 			this.selfAlive = false;
 			this.resetMovementAndInputState();
+			const ai = this.remoteWizards.get(this.soloAiId);
+			if (ai && this.mode === "solo") ai.kills += 1;
 			this.pushFeed(`Defeated by ${sourceName}`, "#f43f5e");
 			this.finishSoloRound("rival");
 		}
@@ -55090,14 +55871,27 @@ var SanctumEngine = class {
 		const structDmg = spell.structureDamage * (1 + proj.charge * .5) * reflectBoost;
 		const shatteredAny = this.applyBlastToBlocks(hitPos, blastRadius, structDmg, spell, proj.owner === "player");
 		const directWizardDmg = spell.damage * chargeBoost * reflectBoost * overdriveBoost;
-		if (proj.owner === "player") this.applyBlastToRemoteWizards(hitPos, blastRadius, directWizardDmg, spell);
-		else if (this.mode === "solo" && this.selfAlive && this.playerHp > 0 && this.blinkIframes <= 0) {
+		if (proj.owner === "player") {
+			if (this.applyBlastToRemoteWizards(hitPos, blastRadius, directWizardDmg, spell) && !proj.didHitWizard) {
+				proj.didHitWizard = true;
+				this.selfShotsHit += 1;
+			}
+		} else if (this.mode === "solo" && this.selfAlive && this.playerHp > 0 && this.blinkIframes <= 0) {
 			const pDist = Math.hypot(hitPos.x - this.playerPos.x, hitPos.y - (this.playerPos.y + 1), hitPos.z - this.playerPos.z);
 			if (pDist <= blastRadius + .5) {
 				let dmg = directWizardDmg * (pDist < 1.15 ? 1 : MathUtils.clamp(1 - pDist / (blastRadius + .8), .25, .85));
+				if (this.aiOverdriveTimer > 0) dmg *= 1.25;
 				if (this.wardTimer > 0) {
 					dmg *= .28;
 					this.pushFeed("Arcane Ward mitigated blast!", "#38bdf8");
+				}
+				const ai = this.remoteWizards.get(this.soloAiId);
+				if (ai) {
+					if (!proj.didHitWizard) {
+						proj.didHitWizard = true;
+						ai.shotsHit += 1;
+					}
+					ai.damageDealt += dmg;
 				}
 				if (spell.slowDuration > 0) this.playerSlowTimer = Math.max(this.playerSlowTimer, spell.slowDuration);
 				if (spell.burnDamage > 0) this.playerBurnTimer = 2.5;
@@ -55381,8 +56175,20 @@ var SanctumEngine = class {
 		for (let i = 0; i < 3; i++) this.slotCooldowns[i] = Math.max(0, this.slotCooldowns[i] - dt * cooldownRate);
 		this.wardCooldown = Math.max(0, this.wardCooldown - dt * cooldownRate);
 		this.blinkCooldown = Math.max(0, this.blinkCooldown - dt * cooldownRate);
+		this.skill1Cooldown = Math.max(0, this.skill1Cooldown - dt * cooldownRate);
+		this.skill2Cooldown = Math.max(0, this.skill2Cooldown - dt * cooldownRate);
 		this.blinkIframes = Math.max(0, this.blinkIframes - dt);
 		this.playerSlowTimer = Math.max(0, this.playerSlowTimer - dt);
+		this.playerHitFlash = Math.max(0, this.playerHitFlash - dt);
+		if (this.pendingVolleyShots > 0) {
+			this.volleyShotTimer -= dt;
+			if (this.volleyShotTimer <= 0) {
+				const shotIdx = 3 - this.pendingVolleyShots;
+				this.pendingVolleyShots -= 1;
+				this.volleyShotTimer = .085;
+				this.fireVolleyBolt(shotIdx);
+			}
+		}
 		if (this.wardTimer > 0) {
 			this.wardTimer = Math.max(0, this.wardTimer - dt);
 			this.wardElapsed += dt;
@@ -55448,60 +56254,263 @@ var SanctumEngine = class {
 			this.playerYaw = this.targetYaw;
 			this.playerPitch = this.targetPitch;
 		}
+		const targetThird = this.cameraPerspective === "third" ? 1 : 0;
+		this.camThirdBlend = MathUtils.damp(this.camThirdBlend, targetThird, 12, dt);
+		if (Math.abs(this.camThirdBlend - targetThird) < .002) this.camThirdBlend = targetThird;
+		this.syncViewVisibility();
 		const horizSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
-		const bob = this.onGround ? Math.sin(this.elapsed * 10.5) * Math.min(1, horizSpeed / 8) * .055 : 0;
+		const bob = this.onGround && this.camThirdBlend < .5 ? Math.sin(this.elapsed * 10.5) * Math.min(1, horizSpeed / 8) * .055 * (1 - this.camThirdBlend) : 0;
 		const shake = this.shakeTrauma * this.shakeTrauma;
 		const sx = (Math.random() - .5) * shake * .28;
 		const sy = (Math.random() - .5) * shake * .28;
-		this.camera.position.set(this.playerPos.x + sx, this.playerPos.y + this.playerHeight + bob + sy, this.playerPos.z);
 		_euler.set(this.playerPitch + this.recoilKick * .32 + sy * .25, this.playerYaw + sx * .25, 0, "YXZ");
 		this.camera.quaternion.setFromEuler(_euler);
+		if (this.camThirdBlend <= .01) this.camera.position.set(this.playerPos.x + sx, this.playerPos.y + this.playerHeight + bob + sy, this.playerPos.z);
+		else {
+			_camPivot.set(this.playerPos.x, this.playerPos.y + 1.62, this.playerPos.z);
+			_fwd.set(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
+			_right.set(1, 0, 0).applyQuaternion(this.camera.quaternion).normalize();
+			const backDist = 3.85 * this.camThirdBlend;
+			const rightOffset = .78 * this.camThirdBlend;
+			const upOffset = .42 * this.camThirdBlend;
+			_camDesired.copy(_camPivot).addScaledVector(_fwd, -backDist).addScaledVector(_right, rightOffset).addScaledVector(_up, upOffset);
+			let safeT = 1;
+			const samples = 10;
+			for (let s = 1; s <= samples; s++) {
+				const t = s / samples;
+				_v3.lerpVectors(_camPivot, _camDesired, t);
+				if (this.checkPointInDestructible(_v3, .28)) {
+					safeT = Math.max(.18, (s - 1) / samples);
+					break;
+				}
+				const gY = groundHeightAt(_v3.x, _v3.z, this.arenaId) + .35;
+				if (_v3.y < gY) _camDesired.y = Math.max(_camDesired.y, gY);
+			}
+			_v3.lerpVectors(_camPivot, _camDesired, safeT);
+			const finalFloor = groundHeightAt(_v3.x, _v3.z, this.arenaId) + .35;
+			if (_v3.y < finalFloor) _v3.y = finalFloor;
+			this.camera.position.set(_v3.x + sx, _v3.y + sy, _v3.z);
+		}
+		if (this.localWizardRig && this.localWizardRig.root.visible) {
+			this.localWizardRig.root.position.copy(this.playerPos);
+			_animInput.yaw = this.playerYaw + Math.PI;
+			_animInput.pitch = this.playerPitch;
+			_animInput.vx = this.playerVel.x;
+			_animInput.vy = this.playerVel.y;
+			_animInput.vz = this.playerVel.z;
+			_animInput.onGround = this.onGround;
+			_animInput.charging = this.isCharging ? Math.min(1, this.chargeTime / .85) : 0;
+			_animInput.castRecoil = Math.min(1, this.recoilKick * 3.2);
+			_animInput.warding = this.wardTimer > 0;
+			_animInput.hitFlash = this.playerHitFlash;
+			_animInput.alive = this.selfAlive;
+			_animInput.activeRuneHex = this.computedSpells[this.activeSlot].primaryHex;
+			_animInput.seed = this.selfSlotIndex;
+			animateWizardRig(this.localWizardRig, _animInput, this.elapsed, dt);
+		}
 	}
 	stepSoloAi(dt) {
 		const ai = this.remoteWizards.get(this.soloAiId);
 		if (!ai || !ai.alive || ai.hp <= 0) return;
+		ai.prevPos.copy(ai.pos);
 		ai.slowTimer = Math.max(0, ai.slowTimer - dt);
 		this.aiWardCooldown = Math.max(0, this.aiWardCooldown - dt);
+		this.aiBlinkCooldown = Math.max(0, this.aiBlinkCooldown - dt);
+		this.aiJumpCooldown = Math.max(0, this.aiJumpCooldown - dt);
+		this.aiOverdriveTimer = Math.max(0, this.aiOverdriveTimer - dt);
+		this.aiZephyrTimer = Math.max(0, this.aiZephyrTimer - dt);
 		if (this.aiWardTimer > 0) {
 			this.aiWardTimer = Math.max(0, this.aiWardTimer - dt);
 			ai.warding = this.aiWardTimer > 0;
+		} else ai.warding = false;
+		if (this.aiEvaluatedProjectiles.size > 24) {
+			const liveIds = new Set(this.projectiles.map((p) => p.id));
+			for (const id of Array.from(this.aiEvaluatedProjectiles)) if (!liveIds.has(id)) this.aiEvaluatedProjectiles.delete(id);
 		}
 		const toPlayerX = this.playerPos.x - ai.pos.x;
 		const toPlayerZ = this.playerPos.z - ai.pos.z;
 		const dist = Math.hypot(toPlayerX, toPlayerZ);
-		ai.targetYaw = Math.atan2(toPlayerX, toPlayerZ);
-		this.aiStrafeTimer -= dt;
-		if (this.aiStrafeTimer <= 0) {
-			this.aiStrafeTimer = 1.1 + Math.random() * 1.4;
-			this.aiStrafeDir = Math.random() > .5 ? 1 : -1;
-		}
 		const dirX = toPlayerX / Math.max(.001, dist);
 		const dirZ = toPlayerZ / Math.max(.001, dist);
-		const strafeX = -dirZ * this.aiStrafeDir;
-		const strafeZ = dirX * this.aiStrafeDir;
-		let radialPush = 0;
-		if (dist > 19) radialPush = .65;
-		else if (dist < 10) radialPush = -.65;
-		const aiSpeed = ai.slowTimer > 0 ? 3.5 : 5.8 + (this.roundNumber - 1) * .45;
-		const desiredVx = (strafeX * .85 + dirX * radialPush) * aiSpeed;
-		const desiredVz = (strafeZ * .85 + dirZ * radialPush) * aiSpeed;
-		ai.vel.x = MathUtils.damp(ai.vel.x, desiredVx, 7, dt);
-		ai.vel.z = MathUtils.damp(ai.vel.z, desiredVz, 7, dt);
-		ai.pos.x += ai.vel.x * dt;
-		ai.pos.z += ai.vel.z * dt;
-		this.resolveArenaAndBlockCollisions(ai.pos, .65);
-		ai.pos.y = groundHeightAt(ai.pos.x, ai.pos.z, this.arenaId);
-		ai.targetPos.copy(ai.pos);
-		if (this.aiWardCooldown <= 0 && !ai.warding) {
-			for (const p of this.projectiles) if (p.owner === "player" && p.pos.distanceTo(ai.pos) < 6.5) {
-				if (Math.random() < .35 + this.roundNumber * .08) {
-					this.aiWardTimer = .65;
-					ai.warding = true;
-					this.aiWardCooldown = 5.2;
-				}
-				break;
+		ai.targetYaw = Math.atan2(toPlayerX, toPlayerZ);
+		let nearestRelic = null;
+		let nearestRelicDist = 15.5;
+		for (const vis of Array.from(this.powerups.values())) {
+			const rd = Math.hypot(ai.pos.x - vis.group.position.x, ai.pos.z - vis.group.position.z);
+			if (rd < 1.8) {
+				this.removePowerupVisual(vis.id);
+				if (vis.kind === "aegis") {
+					ai.shield = Math.min(40, ai.shield + 28);
+					ai.hp = Math.min(ai.maxHp, ai.hp + 18);
+				} else if (vis.kind === "overdrive") this.aiOverdriveTimer = 10;
+				else if (vis.kind === "zephyr") this.aiZephyrTimer = 10;
+				this.spawnBurst(ai.pos.x, ai.pos.y + 1.2, ai.pos.z, POWERUP_COLORS[vis.kind].primary, 14, 5);
+				this.pushFeed(`${ai.name} claimed ${vis.kind.toUpperCase()}!`, POWERUP_COLORS[vis.kind].hex);
+				this.emitHud();
+				continue;
+			}
+			if (rd < nearestRelicDist) {
+				nearestRelicDist = rd;
+				nearestRelic = vis;
 			}
 		}
+		let dangerMeteor = null;
+		for (const m of this.activeMeteors) if (Math.hypot(ai.pos.x - m.targetPos.x, ai.pos.z - m.targetPos.z) < m.radius + 2.4) {
+			dangerMeteor = m;
+			break;
+		}
+		this.aiStateTimer -= dt;
+		if (dangerMeteor) {
+			this.aiState = "dodge_meteor";
+			this.aiStateTimer = .55;
+		} else if (nearestRelic && ai.hp > 25 && (ai.hp < 75 || nearestRelicDist < 10.5)) this.aiState = "seek_relic";
+		else if (this.aiStateTimer <= 0 || this.aiState === "dodge_meteor" || this.aiState === "seek_relic") {
+			this.aiHasCoverGoal = false;
+			const roll = Math.random();
+			if (ai.hp < 46 && roll < .52) {
+				this.aiState = "take_cover";
+				this.aiStateTimer = 2.4 + Math.random() * 1.4;
+			} else if (dist > 15 && roll < .55) {
+				this.aiState = "flank_push";
+				this.aiStateTimer = 2.2 + Math.random() * 1.5;
+				this.aiStrafeDir = Math.random() > .5 ? 1 : -1;
+			} else {
+				this.aiState = "duel";
+				this.aiStateTimer = 1.9 + Math.random() * 1.8;
+				if (Math.random() < .65) this.aiStrafeDir = Math.random() > .5 ? 1 : -1;
+			}
+		}
+		let moveX = 0;
+		let moveZ = 0;
+		const strafeX = -dirZ * this.aiStrafeDir;
+		const strafeZ = dirX * this.aiStrafeDir;
+		if (this.aiState === "dodge_meteor" && dangerMeteor) {
+			const ex = ai.pos.x - dangerMeteor.targetPos.x;
+			const ez = ai.pos.z - dangerMeteor.targetPos.z;
+			const el = Math.max(.01, Math.hypot(ex, ez));
+			moveX = ex / el * 1.25;
+			moveZ = ez / el * 1.25;
+		} else if (this.aiState === "seek_relic" && nearestRelic) {
+			const rx = nearestRelic.group.position.x - ai.pos.x;
+			const rz = nearestRelic.group.position.z - ai.pos.z;
+			const rl = Math.max(.01, Math.hypot(rx, rz));
+			moveX = rx / rl;
+			moveZ = rz / rl;
+		} else if (this.aiState === "take_cover") {
+			if (!this.aiHasCoverGoal) {
+				let bestScore = Infinity;
+				for (const vis of this.destructibles.values()) {
+					const bp = vis.blueprint;
+					if (bp.destroyed) continue;
+					const dAi = Math.hypot(bp.x - ai.pos.x, bp.z - ai.pos.z);
+					if (dAi > 13 || dAi < 1.5) continue;
+					const bx = bp.x - dirX * (bp.width * .5 + 1.5);
+					const bz = bp.z - dirZ * (bp.depth * .5 + 1.5);
+					if (Math.hypot(bx, bz) > 23.1) continue;
+					const score = dAi;
+					if (score < bestScore) {
+						bestScore = score;
+						this.aiCoverGoal.set(bx, 0, bz);
+						this.aiHasCoverGoal = true;
+					}
+				}
+			}
+			if (this.aiHasCoverGoal) {
+				const cx = this.aiCoverGoal.x - ai.pos.x;
+				const cz = this.aiCoverGoal.z - ai.pos.z;
+				const cd = Math.hypot(cx, cz);
+				if (cd > 1.1) {
+					moveX = cx / cd;
+					moveZ = cz / cd;
+				} else {
+					moveX = strafeX * .45;
+					moveZ = strafeZ * .45;
+				}
+			} else {
+				moveX = -dirX * .7 + strafeX * .55;
+				moveZ = -dirZ * .7 + strafeZ * .55;
+			}
+		} else if (this.aiState === "flank_push") {
+			const closeFactor = dist > 11 ? .72 : .15;
+			moveX = dirX * closeFactor + strafeX * .72;
+			moveZ = dirZ * closeFactor + strafeZ * .72;
+		} else {
+			const prefMin = 9.5;
+			const prefMax = 17.5;
+			let radial = 0;
+			if (dist > prefMax) radial = .65;
+			else if (dist < prefMin) radial = -.58;
+			const strafeWeight = this.aiWindupTimer > 0 ? .32 : .62;
+			moveX = dirX * radial + strafeX * strafeWeight;
+			moveZ = dirZ * radial + strafeZ * strafeWeight;
+		}
+		const mLen = Math.hypot(moveX, moveZ);
+		if (mLen > 1) {
+			moveX /= mLen;
+			moveZ /= mLen;
+		}
+		for (const p of this.projectiles) {
+			if (p.owner !== "player") continue;
+			const pdx = ai.pos.x - p.pos.x;
+			const pdz = ai.pos.z - p.pos.z;
+			const pDist = Math.hypot(pdx, pdz);
+			if (pDist < 11.5 && pDist > 1.8) {
+				if ((p.vel.x * pdx + p.vel.z * pdz) / Math.max(.01, p.vel.length() * pDist) > .84) {
+					if (!this.aiEvaluatedProjectiles.has(p.id) && pDist < 6.8 && this.aiWardCooldown <= 0 && !ai.warding && this.aiWindupTimer <= 0) {
+						this.aiEvaluatedProjectiles.add(p.id);
+						const blockChance = Math.min(.32, .16 + this.roundNumber * .04);
+						if (Math.random() < blockChance) {
+							this.aiWardTimer = .48;
+							ai.warding = true;
+							this.aiWardCooldown = 7.5 + Math.random() * 2.5;
+							sanctumAudio.playWardRaise();
+						}
+					} else if (this.aiBlinkCooldown <= 0 && pDist < 5.5 && ai.hp < 70 && Math.random() < .04) {
+						this.aiBlinkCooldown = 8 + Math.random() * 2.5;
+						const side = Math.random() > .5 ? 1 : -1;
+						const bx = -p.vel.z;
+						const bz = p.vel.x;
+						const bl = Math.max(.01, Math.hypot(bx, bz));
+						this.spawnBurst(ai.pos.x, ai.pos.y + 1, ai.pos.z, 12616956, 12, 4.5);
+						for (let s = 0; s < 5; s++) {
+							ai.pos.x += bx / bl * side * 4.8 / 5;
+							ai.pos.z += bz / bl * side * 4.8 / 5;
+							this.resolveArenaAndBlockCollisions(ai.pos, .65);
+						}
+						this.spawnBurst(ai.pos.x, ai.pos.y + 1, ai.pos.z, 3718648, 10, 4);
+					} else {
+						const pLen = Math.max(.01, Math.hypot(p.vel.x, p.vel.z));
+						const dodgeDir = this.aiStrafeDir;
+						moveX = MathUtils.lerp(moveX, -p.vel.z / pLen * dodgeDir, .48);
+						moveZ = MathUtils.lerp(moveZ, p.vel.x / pLen * dodgeDir, .48);
+					}
+					break;
+				}
+			}
+		}
+		const baseAiSpeed = (ai.slowTimer > 0 ? 3.5 : 5.7 + Math.min(1.5, (this.roundNumber - 1) * .35)) * (this.aiZephyrTimer > 0 ? 1.28 : 1);
+		ai.vel.x = MathUtils.damp(ai.vel.x, moveX * baseAiSpeed, 7.5, dt);
+		ai.vel.z = MathUtils.damp(ai.vel.z, moveZ * baseAiSpeed, 7.5, dt);
+		const lowGrav = this.activeEvent?.kind === "low_gravity";
+		if (ai.onGround && this.aiJumpCooldown <= 0 && (this.aiState === "flank_push" || dangerMeteor)) {
+			if (Math.random() < .025 || dangerMeteor) {
+				ai.vel.y = lowGrav ? 9.5 : 7.8;
+				ai.onGround = false;
+				this.aiJumpCooldown = 3.2 + Math.random() * 2.4;
+			}
+		}
+		ai.vel.y -= (lowGrav ? 10.5 : 22) * dt;
+		ai.pos.x += ai.vel.x * dt;
+		ai.pos.z += ai.vel.z * dt;
+		ai.pos.y += ai.vel.y * dt;
+		this.resolveArenaAndBlockCollisions(ai.pos, .65);
+		const floorY = groundHeightAt(ai.pos.x, ai.pos.z, this.arenaId);
+		if (ai.pos.y <= floorY) {
+			ai.pos.y = floorY;
+			ai.vel.y = 0;
+			ai.onGround = true;
+		} else ai.onGround = false;
+		ai.targetPos.copy(ai.pos);
 		if (this.aiWindupTimer > 0 && this.aiPendingSpell) {
 			this.aiWindupTimer -= dt;
 			ai.charging = 1 - Math.max(0, this.aiWindupTimer / this.aiWindupDuration);
@@ -55509,22 +56518,38 @@ var SanctumEngine = class {
 				const spell = this.aiPendingSpell;
 				this.aiPendingSpell = null;
 				ai.charging = 0;
-				const origin = new Vector3(ai.pos.x + dirX * .85, ai.pos.y + 1.38, ai.pos.z + dirZ * .85);
+				ai.castRecoil = .32;
+				ai.shotsFired += 1;
+				const origin = new Vector3(ai.pos.x + dirX * .85, ai.pos.y + 1.42, ai.pos.z + dirZ * .85);
 				const travelEst = dist / Math.max(12, spell.speed);
-				const aimX = this.playerPos.x + this.playerVel.x * travelEst * .35;
-				const aimY = this.playerPos.y + 1.25;
-				const aimZ = this.playerPos.z + this.playerVel.z * travelEst * .35;
+				const leadFactor = .25 + Math.min(.25, this.roundNumber * .06);
+				const aimJitter = Math.max(.18, .55 - this.roundNumber * .08);
+				const aimX = this.playerPos.x + this.playerVel.x * travelEst * leadFactor + (Math.random() - .5) * aimJitter;
+				const aimY = this.playerPos.y + 1.2 + (Math.random() - .5) * .22;
+				const aimZ = this.playerPos.z + this.playerVel.z * travelEst * leadFactor + (Math.random() - .5) * aimJitter;
 				const vel = new Vector3(aimX - origin.x, aimY - origin.y, aimZ - origin.z).normalize().multiplyScalar(spell.speed * .86);
 				if (spell.recipe.shape === "mortar") vel.y += 4.8;
 				this.spawnProjectile("remote", ai.id, ai.team, spell, origin, vel, .25);
 				sanctumAudio.playCast(spell.recipe.runeA, .3);
-				this.aiCastCooldown = Math.max(1.05, 2.25 - this.roundNumber * .18 + Math.random() * .7);
+				this.aiCastCooldown = Math.max(1.15, 2.25 - this.roundNumber * .16 + Math.random() * .75);
 			}
 		} else {
 			ai.charging = 0;
 			this.aiCastCooldown -= dt;
-			if (this.aiCastCooldown <= 0) {
-				const aiSpells = [
+			if (this.aiCastCooldown <= 0 && !ai.warding) {
+				const aiSpells = dist > 18 ? [{
+					id: "ai_long1",
+					runeA: "glacies",
+					runeB: "fulgur",
+					shape: "lance",
+					augment: "swiftcast"
+				}, {
+					id: "ai_long2",
+					runeA: "ignis",
+					runeB: "terra",
+					shape: "mortar",
+					augment: "siege"
+				}] : [
 					{
 						id: "ai1",
 						runeA: "ignis",
@@ -55557,13 +56582,14 @@ var SanctumEngine = class {
 				const pick = aiSpells[Math.floor(Math.random() * aiSpells.length)];
 				this.aiPendingSpell = computeSpell(pick);
 				ai.activeRune = pick.runeA;
-				this.aiWindupDuration = Math.max(.45, .64 - this.roundNumber * .04);
+				this.aiWindupDuration = Math.max(.46, .65 - this.roundNumber * .04);
 				this.aiWindupTimer = this.aiWindupDuration;
 			}
 		}
 	}
 	stepLanNetworking(dt) {
 		for (const w of this.remoteWizards.values()) {
+			w.prevPos.copy(w.pos);
 			w.pos.x = MathUtils.damp(w.pos.x, w.targetPos.x, 14, dt);
 			w.pos.y = MathUtils.damp(w.pos.y, w.targetPos.y, 14, dt);
 			w.pos.z = MathUtils.damp(w.pos.z, w.targetPos.z, 14, dt);
@@ -55613,17 +56639,19 @@ var SanctumEngine = class {
 				p.pos.addScaledVector(p.vel, subDt);
 				const isEnemyToSelf = p.owner === "remote" && !(this.mode === "lan" && this.lanMode === "teams" && p.ownerTeam === this.selfTeam);
 				if (isEnemyToSelf && this.selfAlive && this.wardTimer > 0) {
-					if (p.pos.distanceTo(this.camera.position) < 2.25 && this.wardElapsed <= this.wardPerfectWindow) {
+					_v1.set(this.playerPos.x, this.playerPos.y + 1.25, this.playerPos.z);
+					if (p.pos.distanceTo(_v1) < 2.45 && this.wardElapsed <= this.wardPerfectWindow) {
 						p.owner = "player";
 						p.ownerId = this.selfLanId ?? "self";
 						p.ownerTeam = this.selfTeam;
 						p.reflected = true;
+						p.didHitWizard = false;
 						p.age = 0;
 						_euler.set(this.playerPitch, this.playerYaw, 0, "YXZ");
 						_fwd.set(0, 0, -1).applyEuler(_euler).normalize();
 						const newSpd = Math.max(36, p.vel.length() * 1.45);
 						p.vel.copy(_fwd).multiplyScalar(newSpd);
-						p.pos.copy(this.camera.position).addScaledVector(_fwd, 1.4);
+						p.pos.copy(_v1).addScaledVector(_fwd, 1.45);
 						this.parryCount += 1;
 						this.parryBannerTimer = 1.15;
 						this.hitstopTimer = .058;
@@ -55696,31 +56724,35 @@ var SanctumEngine = class {
 		}
 	}
 	animateRemoteWizards(dt) {
+		const safeDt = Math.max(.001, dt);
 		for (const w of this.remoteWizards.values()) {
+			w.rig.root.visible = w.alive || w.rig.deathProgress < .99;
 			if (!w.rig.root.visible) continue;
 			w.rig.root.position.copy(w.pos);
 			let diff = w.targetYaw - w.yaw;
 			while (diff > Math.PI) diff -= Math.PI * 2;
 			while (diff < -Math.PI) diff += Math.PI * 2;
 			w.yaw += diff * Math.min(1, dt * 10);
-			w.rig.bodyGroup.rotation.y = w.yaw;
-			w.rig.bodyGroup.position.y = Math.sin(this.elapsed * 3.2 + w.slotIndex) * .06;
-			w.rig.halo.rotation.z += dt * 1.6;
-			w.rig.leftHand.position.y = 1.25 + Math.sin(this.elapsed * 4.2 + w.slotIndex) * .07;
-			w.rig.rightHand.position.y = 1.25 + Math.cos(this.elapsed * 4.2 + w.slotIndex) * .07;
-			if (w.charging > .02) {
-				w.rig.chargeOrb.visible = true;
-				w.rig.chargeOrb.scale.setScalar(.35 + w.charging * 1.15);
-				w.rig.chargeOrb.rotation.y += dt * 8;
-				w.rig.chargeOrbMat.emissive.setHex(RUNE_META[w.activeRune].hex);
-			} else w.rig.chargeOrb.visible = false;
-			w.rig.wardMesh.visible = w.warding;
-			if (w.warding) w.rig.wardMesh.rotation.y += dt * 2.5;
-			if (w.hitFlash > 0) {
-				w.hitFlash = Math.max(0, w.hitFlash - dt);
-				w.rig.robeMat.emissive.setHex(16733491);
-				w.rig.robeMat.emissiveIntensity = w.hitFlash * 5;
-			} else w.rig.robeMat.emissiveIntensity = 0;
+			w.castRecoil = Math.max(0, w.castRecoil - dt * 2.4);
+			w.hitFlash = Math.max(0, w.hitFlash - dt);
+			const vx = this.mode === "solo" ? w.vel.x : (w.pos.x - w.prevPos.x) / safeDt;
+			const vy = this.mode === "solo" ? w.vel.y : (w.pos.y - w.prevPos.y) / safeDt;
+			const vz = this.mode === "solo" ? w.vel.z : (w.pos.z - w.prevPos.z) / safeDt;
+			const grounded = this.mode === "solo" ? w.onGround : w.pos.y <= groundHeightAt(w.pos.x, w.pos.z, this.arenaId) + .14;
+			_animInput.yaw = w.yaw;
+			_animInput.pitch = w.pitch;
+			_animInput.vx = vx;
+			_animInput.vy = vy;
+			_animInput.vz = vz;
+			_animInput.onGround = grounded;
+			_animInput.charging = w.charging;
+			_animInput.castRecoil = Math.min(1, w.castRecoil * 3.1);
+			_animInput.warding = w.warding;
+			_animInput.hitFlash = w.hitFlash;
+			_animInput.alive = w.alive;
+			_animInput.activeRuneHex = RUNE_META[w.activeRune].hex;
+			_animInput.seed = w.slotIndex;
+			animateWizardRig(w.rig, _animInput, this.elapsed, dt);
 			w.rig.hpBarGroup.lookAt(this.camera.position);
 			const hpRatio = MathUtils.clamp(w.hp / w.maxHp, 0, 1);
 			w.rig.hpBarFill.scale.x = Math.max(.001, hpRatio);
@@ -55857,16 +56889,57 @@ var SanctumEngine = class {
 		roster.sort((a, b) => a.slotIndex - b.slotIndex);
 		return roster;
 	}
+	buildMatchStats() {
+		if (this.mode === "lan" && this.lanMatchStatsOverride && this.lanMatchStatsOverride.length > 0) return [...this.lanMatchStatsOverride].sort((a, b) => b.roundsWon - a.roundsWon || b.kills - a.kills || b.damageDealt - a.damageDealt);
+		const selfAcc = this.selfShotsFired > 0 ? Math.min(100, Math.round(this.selfShotsHit / this.selfShotsFired * 100)) : 0;
+		const stats = [{
+			id: this.selfLanId ?? "self",
+			name: this.selfName,
+			slotIndex: this.selfSlotIndex,
+			team: this.selfTeam,
+			isSelf: true,
+			roundsWon: this.playerRounds,
+			kills: this.selfKills,
+			shotsFired: this.selfShotsFired,
+			shotsHit: this.selfShotsHit,
+			accuracy: selfAcc,
+			blocksDestroyed: this.selfBlocksDestroyed,
+			parries: this.parryCount,
+			damageDealt: Math.round(this.selfDamageDealt)
+		}];
+		for (const w of this.remoteWizards.values()) {
+			const acc = w.shotsFired > 0 ? Math.min(100, Math.round(w.shotsHit / w.shotsFired * 100)) : 0;
+			stats.push({
+				id: w.id,
+				name: w.name,
+				slotIndex: w.slotIndex,
+				team: w.team,
+				isSelf: false,
+				roundsWon: w.roundsWon,
+				kills: w.kills,
+				shotsFired: w.shotsFired,
+				shotsHit: w.shotsHit,
+				accuracy: acc,
+				blocksDestroyed: w.blocksDestroyed,
+				parries: w.parries,
+				damageDealt: Math.round(w.damageDealt)
+			});
+		}
+		stats.sort((a, b) => b.roundsWon - a.roundsWon || b.kills - a.kills || b.damageDealt - a.damageDealt);
+		return stats;
+	}
 	emitHud() {
 		const activeRecipe = this.grimoire[this.activeSlot];
 		const primaryRival = Array.from(this.remoteWizards.values())[0] ?? null;
 		const roster = this.buildRoster();
+		const matchStats = this.buildMatchStats();
 		this.callbacks.onHudUpdate({
 			phase: this.phase,
 			mode: this.mode,
 			arenaId: this.arenaId,
 			lanMode: this.lanMode,
 			eventsEnabled: this.eventsEnabled,
+			cameraPerspective: this.cameraPerspective,
 			hp: Math.ceil(this.playerHp),
 			maxHp: this.playerMaxHp,
 			shield: Math.ceil(this.playerShield),
@@ -55884,6 +56957,7 @@ var SanctumEngine = class {
 			rivalRounds: primaryRival ? primaryRival.roundsWon : this.rivalRounds,
 			teamRounds: [this.teamRounds[0], this.teamRounds[1]],
 			roster,
+			matchStats,
 			roundNumber: this.roundNumber,
 			roundsToWin: this.roundsToWin,
 			roundTimer: Math.ceil(this.roundTimer),
@@ -55894,6 +56968,10 @@ var SanctumEngine = class {
 			wardMaxCooldown: this.wardMaxCooldown,
 			blinkCooldown: this.blinkCooldown,
 			blinkMaxCooldown: this.blinkMaxCooldown,
+			skill1Cooldown: this.skill1Cooldown,
+			skill1MaxCooldown: this.skill1MaxCooldown,
+			skill2Cooldown: this.skill2Cooldown,
+			skill2MaxCooldown: this.skill2MaxCooldown,
 			slotCooldowns: [...this.slotCooldowns],
 			slotMaxCooldowns: [
 				this.computedSpells[0].cooldown,
@@ -55946,6 +57024,7 @@ var SanctumEngine = class {
 		for (const vis of this.destructibles.values()) disposeObject3D(vis.group);
 		if (this.arenaGroup) disposeObject3D(this.arenaGroup);
 		if (this.fpHands) disposeObject3D(this.fpHands.root);
+		if (this.localWizardRig) disposeObject3D(this.localWizardRig.root);
 		this.sharedBlockMats?.dispose();
 		this.sharedBlockMats = null;
 		this.resourceLoader.dispose();
@@ -55989,7 +57068,7 @@ var STRINGS = {
 		languageToggle: "العربية",
 		arenaSelectLabel: "Select Arena",
 		touchHint: "Drag empty area to aim · Hold Cast to charge · Tap Controls above to customize",
-		desktopHint: "WASD Move · LMB Cast (Hold Charge) · RMB / F Parry · Shift Blink · 1–3 Spells · Q/E Weave · Esc Pause",
+		desktopHint: "WASD Move · LMB Cast · RMB/F Parry · Shift Blink · R Volley · C Bulwark · V 3rd-Person · 1–3 Spells · Q/E Weave",
 		muteAudio: "Mute audio",
 		unmuteAudio: "Unmute audio",
 		loadingTitle: "Entering Sanctum",
@@ -56013,6 +57092,18 @@ var STRINGS = {
 		roomLabel: "ROOM",
 		rmbParry: "RMB Parry",
 		shiftBlink: "Shift Blink",
+		skill1Key: "R Volley",
+		skill2Key: "C Bulwark",
+		skill1Short: "VOLLEY",
+		skill2Short: "BULWARK",
+		skill1Name: "Starfall Volley",
+		skill2Name: "Runic Bulwark",
+		view1pShort: "1P",
+		view3pShort: "3P",
+		cameraViewLabel: "Camera View",
+		firstPerson: "1st Person",
+		thirdPerson: "3rd Person",
+		toggleViewTitle: "Switch 1st / 3rd Person (V)",
 		liveWeave: "Live Weave",
 		waitingForFriend: "Waiting for wizards on local Wi-Fi (up to 4)",
 		roomCodeTag: "Room",
@@ -56056,11 +57147,24 @@ var STRINGS = {
 		restoringPillars: "Restoring shattered cover for next round...",
 		lanMatchComplete: "Wi-Fi LAN Match Complete",
 		duelComplete: "Duel Complete",
+		matchResultsTitle: "Match Results",
 		archmageVictorious: "Archmage Victorious",
 		defeated: "Defeated",
 		matchChampion: "{name} Claims the Sanctum",
 		perfectParries: "Perfect Parries",
 		stoneShattered: "Stone Shattered",
+		playerCol: "Wizard",
+		roundsCol: "Rounds",
+		killsCol: "Kills",
+		accuracyCol: "Accuracy",
+		parriesCol: "Parries",
+		blocksCol: "Blocks",
+		damageCol: "Damage",
+		mvpBadge: "MVP",
+		topAccuracy: "Top Accuracy",
+		topDestroyer: "Siege Breaker",
+		parryMaster: "Parry Master",
+		totalBlocksDestroyed: "Total Blocks Destroyed",
 		rematch: "Rematch",
 		touchLayoutTab: "Touch Layout",
 		cameraHudTab: "Camera & Device",
@@ -56138,7 +57242,7 @@ var STRINGS = {
 	ar: {
 		appTitleUpper: "الملاذ",
 		appTitleLower: "المُحطَّم",
-		subtitle: "قتال 4 سحرة منظور أول · 3 ساحات قابلة للتدمير · واي فاي محلي بدون إنترنت",
+		subtitle: "قتال 4 سحرة منظور أول وثالث · 3 ساحات قابلة للتدمير · واي فاي محلي بدون إنترنت",
 		enterDuel: "بدء المبارزة",
 		lanArena: "ساحة الواي فاي المحلية",
 		grimoireForge: "مصنع التعاويذ",
@@ -56146,7 +57250,7 @@ var STRINGS = {
 		languageToggle: "English",
 		arenaSelectLabel: "اختر الساحة",
 		touchHint: "اسحب المساحة الفارغة للتصويب · اضغط مطولاً على الإلقاء للشحن · خصص الأزرار من التحكم",
-		desktopHint: "WASD حركة · زر الفأرة الأيسر إلقاء · الأيمن/F صد · Shift انتقال · 1–3 تعاويذ · Q/E نسج · Esc إيقاف",
+		desktopHint: "WASD حركة · الأيسر إلقاء · الأيمن/F صد · Shift انتقال · R وابل · C حصن · V منظور ثالث · 1–3 تعاويذ",
 		muteAudio: "كتم الصوت",
 		unmuteAudio: "تشغيل الصوت",
 		loadingTitle: "جاري دخول الملاذ",
@@ -56170,6 +57274,18 @@ var STRINGS = {
 		roomLabel: "غرفة",
 		rmbParry: "صد (أيمَن)",
 		shiftBlink: "انتقال (Shift)",
+		skill1Key: "وابل (R)",
+		skill2Key: "حصن (C)",
+		skill1Short: "وابل",
+		skill2Short: "حصن",
+		skill1Name: "وابل النجوم",
+		skill2Name: "حصن الرون",
+		view1pShort: "أول",
+		view3pShort: "ثالث",
+		cameraViewLabel: "منظور الكاميرا",
+		firstPerson: "منظور أول",
+		thirdPerson: "منظور ثالث",
+		toggleViewTitle: "تبديل المنظور الأول / الثالث (V)",
 		liveWeave: "نسج مباشر",
 		waitingForFriend: "بانتظار انضمام سحرة على نفس الواي فاي (حتى 4)",
 		roomCodeTag: "الغرفة",
@@ -56213,11 +57329,24 @@ var STRINGS = {
 		restoringPillars: "جاري ترميم الحجارة والتحصينات للجولة التالية...",
 		lanMatchComplete: "انتهت مبارزة الواي فاي",
 		duelComplete: "انتهت المبارزة",
+		matchResultsTitle: "نتائج المباراة",
 		archmageVictorious: "انتصار الساحر الأعظم",
 		defeated: "هزيمة",
 		matchChampion: "{name} يسيطر على الملاذ",
 		perfectParries: "الصد المثالي",
 		stoneShattered: "الحجارة المحطمة",
+		playerCol: "الساحر",
+		roundsCol: "الجولات",
+		killsCol: "الإقصاء",
+		accuracyCol: "الدقة",
+		parriesCol: "الصد",
+		blocksCol: "الحجارة",
+		damageCol: "الضرر",
+		mvpBadge: "الأفضل",
+		topAccuracy: "أعلى دقة",
+		topDestroyer: "محطم الحجارة",
+		parryMaster: "سيد الصد",
+		totalBlocksDestroyed: "إجمالي الحجارة المحطمة",
 		rematch: "إعادة المباراة",
 		touchLayoutTab: "تخطيط اللمس",
 		cameraHudTab: "الكاميرا والجهاز",
@@ -56300,6 +57429,8 @@ var CONTROL_LABELS_I18N = {
 		ward: "Parry Ward",
 		blink: "Blink Dash",
 		jump: "Jump",
+		skill1: "Starfall Volley",
+		skill2: "Runic Bulwark",
 		spells: "Spell Slots",
 		weave: "Quick Weave"
 	},
@@ -56309,6 +57440,8 @@ var CONTROL_LABELS_I18N = {
 		ward: "درع الصد",
 		blink: "انتقال خاطف",
 		jump: "قفز",
+		skill1: "وابل النجوم",
+		skill2: "حصن الرون",
 		spells: "التعاويذ",
 		weave: "نسج سريع"
 	}
@@ -56640,6 +57773,36 @@ var ArrowUp = createLucideIcon("arrow-up", [["path", {
 * This source code is licensed under the ISC license.
 * See the LICENSE file in the root directory of this source tree.
 */
+var Award = createLucideIcon("award", [["path", {
+	d: "m15.477 12.89 1.515 8.526a.5.5 0 0 1-.81.47l-3.58-2.687a1 1 0 0 0-1.197 0l-3.586 2.686a.5.5 0 0 1-.81-.469l1.514-8.526",
+	key: "1yiouv"
+}], ["circle", {
+	cx: "12",
+	cy: "8",
+	r: "6",
+	key: "1vp47v"
+}]]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
+var Camera = createLucideIcon("camera", [["path", {
+	d: "M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z",
+	key: "18u6gg"
+}], ["circle", {
+	cx: "12",
+	cy: "13",
+	r: "3",
+	key: "1vg3eu"
+}]]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
 var Check = createLucideIcon("check", [["path", {
 	d: "M20 6 9 17l-5-5",
 	key: "1gmf2c"
@@ -56682,6 +57845,48 @@ var Copy = createLucideIcon("copy", [["rect", {
 	d: "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2",
 	key: "zix9uf"
 }]]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
+var Crosshair = createLucideIcon("crosshair", [
+	["circle", {
+		cx: "12",
+		cy: "12",
+		r: "10",
+		key: "1mglay"
+	}],
+	["line", {
+		x1: "22",
+		x2: "18",
+		y1: "12",
+		y2: "12",
+		key: "l9bcsi"
+	}],
+	["line", {
+		x1: "6",
+		x2: "2",
+		y1: "12",
+		y2: "12",
+		key: "13hhkx"
+	}],
+	["line", {
+		x1: "12",
+		x2: "12",
+		y1: "6",
+		y2: "2",
+		key: "10w3f3"
+	}],
+	["line", {
+		x1: "12",
+		x2: "12",
+		y1: "22",
+		y2: "18",
+		key: "15g9kq"
+	}]
+]);
 /**
 * @license lucide-react v0.546.0 - ISC
 *
@@ -56991,6 +58196,26 @@ var ShieldAlert = createLucideIcon("shield-alert", [
 * This source code is licensed under the ISC license.
 * See the LICENSE file in the root directory of this source tree.
 */
+var ShieldPlus = createLucideIcon("shield-plus", [
+	["path", {
+		d: "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z",
+		key: "oel41y"
+	}],
+	["path", {
+		d: "M9 12h6",
+		key: "1c52cq"
+	}],
+	["path", {
+		d: "M12 9v6",
+		key: "199k2o"
+	}]
+]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
 var Shield = createLucideIcon("shield", [["path", {
 	d: "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z",
 	key: "oel41y"
@@ -57081,6 +58306,38 @@ var Sparkles = createLucideIcon("sparkles", [
 		cy: "20",
 		r: "2",
 		key: "6kqj1y"
+	}]
+]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
+var Trophy = createLucideIcon("trophy", [
+	["path", {
+		d: "M10 14.66v1.626a2 2 0 0 1-.976 1.696A5 5 0 0 0 7 21.978",
+		key: "1n3hpd"
+	}],
+	["path", {
+		d: "M14 14.66v1.626a2 2 0 0 0 .976 1.696A5 5 0 0 1 17 21.978",
+		key: "rfe1zi"
+	}],
+	["path", {
+		d: "M18 9h1.5a1 1 0 0 0 0-5H18",
+		key: "7xy6bh"
+	}],
+	["path", {
+		d: "M4 22h16",
+		key: "57wxv0"
+	}],
+	["path", {
+		d: "M6 9a6 6 0 0 0 12 0V3a1 1 0 0 0-1-1H7a1 1 0 0 0-1 1z",
+		key: "1mhfuq"
+	}],
+	["path", {
+		d: "M6 9H4.5a1 1 0 0 1 0-5H6",
+		key: "tex48p"
 	}]
 ]);
 /**
@@ -57395,7 +58652,7 @@ var RuneIcon = ({ rune, size = 18, className = "" }) => {
 	});
 };
 // src/components/AndroidTouchOverlay.tsx
-var AndroidTouchOverlay = ({ hud, grimoire, settings, lang, editMode = false, selectedControl = "cast", onSelectControl, onMoveControl, onMove, onLook, onCastStart, onCastRelease, onWard, onBlink, onJump, onSelectSlot, onCycleWeave }) => {
+var AndroidTouchOverlay = ({ hud, grimoire, settings, lang, editMode = false, selectedControl = "cast", onSelectControl, onMoveControl, onMove, onLook, onCastStart, onCastRelease, onWard, onBlink, onJump, onSkill1, onSkill2, onSelectSlot, onCycleWeave }) => {
 	const t = STRINGS[lang];
 	const controlLabels = CONTROL_LABELS_I18N[lang];
 	const lookSurfaceRef = (0, import_react.useRef)(null);
@@ -57899,6 +59156,104 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, lang, editMode = false, se
 					className: "pointer-events-none"
 				})]
 			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+				type: "button",
+				style: wrapStyle("skill1"),
+				onPointerDown: (e) => {
+					if (editMode) {
+						startEditDrag("skill1", e);
+						return;
+					}
+					claimButtonPointer(e);
+					onSkill1();
+				},
+				onPointerMove: (e) => {
+					if (editMode) {
+						moveEditDrag("skill1", e);
+						return;
+					}
+					e.stopPropagation();
+				},
+				onPointerUp: (e) => {
+					if (editMode) {
+						endEditDrag("skill1", e);
+						return;
+					}
+					releaseButtonPointer(e);
+				},
+				onPointerCancel: (e) => {
+					if (editMode) {
+						endEditDrag("skill1", e);
+						return;
+					}
+					releaseButtonPointer(e);
+				},
+				onLostPointerCapture: (e) => {
+					if (!editMode) releaseButtonPointer(e);
+				},
+				className: `pointer-events-auto fixed flex h-[54px] w-[54px] touch-none flex-col items-center justify-center rounded-full border-2 text-[8px] font-bold uppercase ${hud.skill1Cooldown > 0 ? "border-white/20 bg-[#141020]/70 text-[#8c7f72]" : "border-[#f59e0b] bg-[#2f1d0b]/90 text-[#fde68a]"} ${editRingClass("skill1")}`,
+				"aria-label": controlLabels.skill1,
+				children: [
+					renderEditTag("skill1"),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, {
+						size: 16,
+						className: "pointer-events-none"
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+						className: "pointer-events-none font-mono-num mt-0.5",
+						children: hud.skill1Cooldown > 0 ? hud.skill1Cooldown.toFixed(1) : t.skill1Short
+					})
+				]
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+				type: "button",
+				style: wrapStyle("skill2"),
+				onPointerDown: (e) => {
+					if (editMode) {
+						startEditDrag("skill2", e);
+						return;
+					}
+					claimButtonPointer(e);
+					onSkill2();
+				},
+				onPointerMove: (e) => {
+					if (editMode) {
+						moveEditDrag("skill2", e);
+						return;
+					}
+					e.stopPropagation();
+				},
+				onPointerUp: (e) => {
+					if (editMode) {
+						endEditDrag("skill2", e);
+						return;
+					}
+					releaseButtonPointer(e);
+				},
+				onPointerCancel: (e) => {
+					if (editMode) {
+						endEditDrag("skill2", e);
+						return;
+					}
+					releaseButtonPointer(e);
+				},
+				onLostPointerCapture: (e) => {
+					if (!editMode) releaseButtonPointer(e);
+				},
+				className: `pointer-events-auto fixed flex h-[54px] w-[54px] touch-none flex-col items-center justify-center rounded-full border-2 text-[8px] font-bold uppercase ${hud.skill2Cooldown > 0 ? "border-white/20 bg-[#141020]/70 text-[#8c7f72]" : "border-[#22d3ee] bg-[#0c2736]/90 text-[#a5f3fc]"} ${editRingClass("skill2")}`,
+				"aria-label": controlLabels.skill2,
+				children: [
+					renderEditTag("skill2"),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldPlus, {
+						size: 16,
+						className: "pointer-events-none"
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+						className: "pointer-events-none font-mono-num mt-0.5",
+						children: hud.skill2Cooldown > 0 ? hud.skill2Cooldown.toFixed(1) : t.skill2Short
+					})
+				]
+			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				style: wrapStyle("spells"),
 				onPointerDown: (e) => {
@@ -58073,8 +59428,257 @@ var AndroidTouchOverlay = ({ hud, grimoire, settings, lang, editMode = false, se
 		]
 	});
 };
+// src/components/MatchResultsModal.tsx
+var MatchResultsModal = ({ hud, lang, onRematch, onReturnTitle }) => {
+	const t = STRINGS[lang];
+	const arenaLabels = ARENA_I18N[lang];
+	const isTeams = hud.mode === "lan" && hud.lanMode === "teams";
+	const rows = hud.matchStats;
+	const totalBlocksDestroyed = rows.reduce((acc, r) => acc + r.blocksDestroyed, 0) || hud.blocksDestroyed;
+	const totalParries = rows.reduce((acc, r) => acc + r.parries, 0);
+	const topAccuracy = rows.length > 0 ? rows.reduce((best, cur) => cur.shotsFired > 0 && (cur.accuracy > best.accuracy || best.shotsFired === 0) ? cur : best) : null;
+	const topDestroyer = rows.length > 0 ? rows.reduce((best, cur) => cur.blocksDestroyed > best.blocksDestroyed ? cur : best) : null;
+	const topParrier = rows.length > 0 ? rows.reduce((best, cur) => cur.parries > best.parries ? cur : best) : null;
+	const mvpId = rows.length > 0 ? rows[0].id : null;
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+		className: "pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-[#090710]/86 p-3 sm:p-5",
+		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			className: "flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-[#e4b464]/65 bg-[#141020] shadow-2xl",
+			children: [
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "border-b border-[#d4a459]/25 bg-[#1a142a] px-5 py-4 text-center sm:px-7",
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center justify-center gap-2 text-[11px] font-semibold tracking-[0.2em] text-[#b4a490] uppercase",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trophy, {
+								size: 13,
+								className: "text-[#f5c778]"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+								t.matchResultsTitle,
+								" · ",
+								arenaLabels[hud.arenaId].name
+							] })]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
+							className: `mt-1.5 font-display text-2xl font-extrabold tracking-[0.12em] uppercase sm:text-3xl ${hud.matchWinner === "player" ? "text-[#f7cf86]" : "text-[#fb7185]"}`,
+							children: hud.matchWinnerLabel && hud.mode === "lan" ? t.matchChampion.replace("{name}", hud.matchWinnerLabel) : hud.matchWinner === "player" ? t.archmageVictorious : t.defeated
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "font-mono-num mt-1.5 text-base font-bold text-white",
+							children: isTeams ? `${t.teamSolarShort} ${hud.teamRounds[0]} — ${hud.teamRounds[1]} ${t.teamAstralShort}` : `${hud.playerRounds} — ${hud.rivalRounds}`
+						})
+					]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "flex-1 overflow-y-auto px-4 py-4 sm:px-6",
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "grid grid-cols-3 gap-2",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "rounded border border-[#38bdf8]/30 bg-[#111b2a] px-3 py-2.5 text-start",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-center gap-1.5 text-[10px] font-bold tracking-wider text-[#7dd3fc] uppercase",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Crosshair, { size: 12 }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "truncate",
+												children: t.topAccuracy
+											})]
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+											className: "mt-1 truncate text-xs font-bold text-white",
+											children: topAccuracy && topAccuracy.shotsFired > 0 ? topAccuracy.isSelf ? `${topAccuracy.name} (${t.you})` : topAccuracy.name : "—"
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+											className: "font-mono-num text-sm font-bold text-[#38bdf8]",
+											children: topAccuracy && topAccuracy.shotsFired > 0 ? `${topAccuracy.accuracy}%` : "0%"
+										})
+									]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "rounded border border-[#f97316]/30 bg-[#231512] px-3 py-2.5 text-start",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-center gap-1.5 text-[10px] font-bold tracking-wider text-[#fdba74] uppercase",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Hammer, { size: 12 }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "truncate",
+												children: t.topDestroyer
+											})]
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+											className: "mt-1 truncate text-xs font-bold text-white",
+											children: topDestroyer && topDestroyer.blocksDestroyed > 0 ? topDestroyer.isSelf ? `${topDestroyer.name} (${t.you})` : topDestroyer.name : "—"
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+											className: "font-mono-num text-sm font-bold text-[#fb923c]",
+											children: topDestroyer ? topDestroyer.blocksDestroyed : 0
+										})
+									]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "rounded border border-[#facc15]/30 bg-[#241e0d] px-3 py-2.5 text-start",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-center gap-1.5 text-[10px] font-bold tracking-wider text-[#fde047] uppercase",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Shield, { size: 12 }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "truncate",
+												children: t.parryMaster
+											})]
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+											className: "mt-1 truncate text-xs font-bold text-white",
+											children: topParrier && topParrier.parries > 0 ? topParrier.isSelf ? `${topParrier.name} (${t.you})` : topParrier.name : "—"
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+											className: "font-mono-num text-sm font-bold text-[#facc15]",
+											children: topParrier ? topParrier.parries : totalParries
+										})
+									]
+								})
+							]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "mt-4 overflow-x-auto rounded border border-white/10 bg-[#100d1a]",
+							children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("table", {
+								className: "w-full min-w-[500px] border-collapse text-start text-xs",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("thead", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("tr", {
+									className: "border-b border-white/10 bg-[#191427] text-[10px] font-bold tracking-wider text-[#b4a490] uppercase",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
+											className: "px-3 py-2.5 text-start",
+											children: t.playerCol
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
+											className: "px-2 py-2.5 text-center",
+											children: t.roundsCol
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
+											className: "px-2 py-2.5 text-center",
+											children: t.killsCol
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
+											className: "px-2 py-2.5 text-center",
+											children: t.accuracyCol
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
+											className: "px-2 py-2.5 text-center",
+											children: t.parriesCol
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
+											className: "px-2 py-2.5 text-center",
+											children: t.blocksCol
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
+											className: "px-3 py-2.5 text-end",
+											children: t.damageCol
+										})
+									]
+								}) }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("tbody", {
+									className: "divide-y divide-white/8",
+									children: rows.map((p) => {
+										const isMvp = p.id === mvpId;
+										return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("tr", {
+											className: p.isSelf ? "bg-[#211936]/90 text-white" : "text-[#dfd2c0]",
+											children: [
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
+													className: "px-3 py-2.5",
+													children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "flex items-center gap-1.5",
+														children: [
+															/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																className: "max-w-[130px] truncate font-bold text-white",
+																children: p.name
+															}),
+															p.isSelf && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																className: "rounded bg-[#342654] px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-[#e9d5ff] uppercase",
+																children: t.you
+															}),
+															isMvp && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+																className: "flex items-center gap-0.5 rounded bg-[#3b2a0c] px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-[#facc15] uppercase",
+																children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Award, { size: 10 }), t.mvpBadge]
+															}),
+															isTeams && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																className: `rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${p.team === 0 ? "bg-[#3b210c] text-[#f59e0b]" : "bg-[#0e263b] text-[#38bdf8]"}`,
+																children: p.team === 0 ? t.teamSolarShort : t.teamAstralShort
+															})
+														]
+													})
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
+													className: "font-mono-num px-2 py-2.5 text-center font-bold text-[#f5c778]",
+													children: p.roundsWon
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
+													className: "font-mono-num px-2 py-2.5 text-center font-semibold",
+													children: p.kills
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("td", {
+													className: "font-mono-num px-2 py-2.5 text-center",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+														className: "font-bold text-[#7dd3fc]",
+														children: [p.accuracy, "%"]
+													}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+														className: "ml-1 text-[10px] text-[#8d7f72]",
+														children: [
+															"(",
+															p.shotsHit,
+															"/",
+															p.shotsFired,
+															")"
+														]
+													})]
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
+													className: "font-mono-num px-2 py-2.5 text-center font-bold text-[#facc15]",
+													children: p.parries
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
+													className: "font-mono-num px-2 py-2.5 text-center font-bold text-[#fb923c]",
+													children: p.blocksDestroyed
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
+													className: "font-mono-num px-3 py-2.5 text-end font-semibold text-[#fca5a5]",
+													children: p.damageDealt
+												})
+											]
+										}, p.id);
+									})
+								})]
+							})
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "mt-3 flex flex-wrap items-center justify-between gap-2 rounded border border-white/8 bg-[#181326] px-3.5 py-2 text-[11px] text-[#b4a490]",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.totalBlocksDestroyed }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+								className: "font-mono-num font-bold text-[#f5c778]",
+								children: [
+									totalBlocksDestroyed,
+									" / ",
+									hud.totalBlocks
+								]
+							})]
+						})
+					]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "flex flex-col gap-2.5 border-t border-[#d4a459]/20 bg-[#181326] px-5 py-3.5 sm:flex-row sm:px-6",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+						type: "button",
+						onClick: onRematch,
+						className: "flex flex-1 items-center justify-center gap-2 rounded border border-[#f5c778] bg-[#b8471c] py-2.5 font-display text-xs font-bold tracking-[0.14em] text-white uppercase hover:bg-[#cf5323]",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, { size: 15 }), t.rematch]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+						type: "button",
+						onClick: onReturnTitle,
+						className: "flex flex-1 items-center justify-center gap-2 rounded border border-white/15 bg-[#1d172c] py-2.5 font-display text-xs font-bold tracking-[0.14em] text-[#dfd2c0] uppercase hover:text-white",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(House, { size: 15 }), t.returnToTitle]
+					})]
+				})
+			]
+		})
+	});
+};
 // src/components/GameHud.tsx
-var GameHud = ({ hud, grimoire, controlsSettings, lang, localHostAddress = null, layoutEditorOpen, muted, touchEnabled, onToggleLanguage, onToggleMute, onToggleTouch, onOpenLayoutEditor, onPause, onResume, onRematch, onReturnTitle, onOpenForge, onUpdateLanConfig, onSwapLanTeam, onSelectSlot, onCycleWeave, onTouchMove, onTouchLook, onCastStart, onCastRelease, onWard, onBlink, onJump }) => {
+var GameHud = ({ hud, grimoire, controlsSettings, lang, localHostAddress = null, layoutEditorOpen, muted, touchEnabled, onToggleLanguage, onToggleMute, onToggleTouch, onToggleCameraPerspective, onOpenLayoutEditor, onPause, onResume, onRematch, onReturnTitle, onOpenForge, onUpdateLanConfig, onSwapLanTeam, onSelectSlot, onCycleWeave, onTouchMove, onTouchLook, onCastStart, onCastRelease, onWard, onBlink, onJump, onSkill1, onSkill2 }) => {
 	const t = STRINGS[lang];
 	const runeLabels = RUNE_LABELS_I18N[lang];
 	const arenaLabels = ARENA_I18N[lang];
@@ -58145,6 +59749,8 @@ var GameHud = ({ hud, grimoire, controlsSettings, lang, localHostAddress = null,
 				onWard,
 				onBlink,
 				onJump,
+				onSkill1,
+				onSkill2,
 				onSelectSlot,
 				onCycleWeave
 			}),
@@ -58431,6 +60037,20 @@ var GameHud = ({ hud, grimoire, controlsSettings, lang, localHostAddress = null,
 									children: t.swapTeam
 								})]
 							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: onToggleCameraPerspective,
+								title: t.toggleViewTitle,
+								className: `flex items-center justify-center gap-1 rounded border border-[#d4a459]/40 bg-[#120e1c]/82 px-2 text-[10px] font-bold tracking-wider text-[#f3e3c6] transition-colors hover:border-[#f0c77c] hover:text-white ${touchEnabled ? "h-8" : "h-9"}`,
+								"aria-label": t.toggleViewTitle,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Camera, {
+									size: 13,
+									className: "text-[#f5c778]"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "font-mono-num",
+									children: hud.cameraPerspective === "third" ? t.view3pShort : t.view1pShort
+								})]
+							}),
 							!touchEnabled && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 								type: "button",
 								onClick: onToggleTouch,
@@ -58653,28 +60273,53 @@ var GameHud = ({ hud, grimoire, controlsSettings, lang, localHostAddress = null,
 							})]
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center gap-2 pt-0.5",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: `flex items-center gap-1.5 rounded border px-2 py-1 text-[10px] font-bold uppercase ${hud.wardActive ? "border-[#facc15] bg-[#36290a] text-[#fef08a]" : hud.wardCooldown > 0 ? "border-white/10 bg-[#1a1526] text-[#7f7367]" : "border-[#38bdf8]/50 bg-[#0f2236] text-[#bae6fd]"}`,
-								children: [
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Shield, { size: 12 }),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.rmbParry }),
-									hud.wardCooldown > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+							className: "pointer-events-auto grid grid-cols-2 gap-1.5 pt-0.5",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: `flex items-center justify-between gap-1.5 rounded border px-2 py-1 text-[10px] font-bold uppercase ${hud.wardActive ? "border-[#facc15] bg-[#36290a] text-[#fef08a]" : hud.wardCooldown > 0 ? "border-white/10 bg-[#1a1526] text-[#7f7367]" : "border-[#38bdf8]/50 bg-[#0f2236] text-[#bae6fd]"}`,
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "flex items-center gap-1",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Shield, { size: 11 }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.rmbParry })]
+									}), hud.wardCooldown > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 										className: "font-mono-num",
 										children: [hud.wardCooldown.toFixed(1), "s"]
-									})
-								]
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: `flex items-center gap-1.5 rounded border px-2 py-1 text-[10px] font-bold uppercase ${hud.blinkCooldown > 0 ? "border-white/10 bg-[#1a1526] text-[#7f7367]" : "border-[#c084fc]/50 bg-[#231538] text-[#e9d5ff]"}`,
-								children: [
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wind, { size: 12 }),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.shiftBlink }),
-									hud.blinkCooldown > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									})]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: `flex items-center justify-between gap-1.5 rounded border px-2 py-1 text-[10px] font-bold uppercase ${hud.blinkCooldown > 0 ? "border-white/10 bg-[#1a1526] text-[#7f7367]" : "border-[#c084fc]/50 bg-[#231538] text-[#e9d5ff]"}`,
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "flex items-center gap-1",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wind, { size: 11 }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.shiftBlink })]
+									}), hud.blinkCooldown > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 										className: "font-mono-num",
 										children: [hud.blinkCooldown.toFixed(1), "s"]
-									})
-								]
-							})]
+									})]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: onSkill1,
+									className: `flex items-center justify-between gap-1.5 rounded border px-2 py-1 text-[10px] font-bold uppercase ${hud.skill1Cooldown > 0 ? "border-white/10 bg-[#1a1526] text-[#7f7367]" : "border-[#f59e0b]/60 bg-[#2c1b0b] text-[#fde68a] hover:border-[#facc15]"}`,
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "flex items-center gap-1",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, { size: 11 }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.skill1Key })]
+									}), hud.skill1Cooldown > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "font-mono-num",
+										children: [hud.skill1Cooldown.toFixed(1), "s"]
+									})]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: onSkill2,
+									className: `flex items-center justify-between gap-1.5 rounded border px-2 py-1 text-[10px] font-bold uppercase ${hud.skill2Cooldown > 0 ? "border-white/10 bg-[#1a1526] text-[#7f7367]" : "border-[#22d3ee]/60 bg-[#0c2635] text-[#a5f3fc] hover:border-[#67e8f9]"}`,
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "flex items-center gap-1",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldPlus, { size: 11 }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t.skill2Key })]
+									}), hud.skill2Cooldown > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "font-mono-num",
+										children: [hud.skill2Cooldown.toFixed(1), "s"]
+									})]
+								})
+							]
 						})
 					]
 				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -58903,61 +60548,11 @@ var GameHud = ({ hud, grimoire, controlsSettings, lang, localHostAddress = null,
 					]
 				})
 			}),
-			hud.phase === "match_over" && !layoutEditorOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-				className: "pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-[#090710]/82 p-4",
-				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "w-full max-w-md rounded-lg border border-[#e4b464]/65 bg-[#141020] p-7 text-center shadow-2xl",
-					children: [
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-							className: "text-xs font-semibold tracking-[0.2em] text-[#b4a490] uppercase",
-							children: hud.mode === "lan" ? t.lanMatchComplete : t.duelComplete
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-							className: `mt-2 font-display text-3xl font-extrabold tracking-[0.12em] uppercase ${hud.matchWinner === "player" ? "text-[#f7cf86]" : "text-[#fb7185]"}`,
-							children: hud.matchWinnerLabel && hud.mode === "lan" ? t.matchChampion.replace("{name}", hud.matchWinnerLabel) : hud.matchWinner === "player" ? t.archmageVictorious : t.defeated
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-							className: "font-mono-num mt-3 text-lg font-bold text-white",
-							children: isTeams ? `${t.teamSolarShort} ${hud.teamRounds[0]} — ${hud.teamRounds[1]} ${t.teamAstralShort}` : `${hud.playerRounds} — ${hud.rivalRounds}`
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "mt-5 grid grid-cols-2 gap-2.5 text-start",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "rounded border border-white/10 bg-[#1c162b] px-3 py-2.5",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-									className: "text-[10px] tracking-wider text-[#b4a490] uppercase",
-									children: t.perfectParries
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-									className: "font-mono-num mt-0.5 text-lg font-bold text-[#facc15]",
-									children: hud.parryCount
-								})]
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "rounded border border-white/10 bg-[#1c162b] px-3 py-2.5",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-									className: "text-[10px] tracking-wider text-[#b4a490] uppercase",
-									children: t.stoneShattered
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-									className: "font-mono-num mt-0.5 text-lg font-bold text-[#ff8652]",
-									children: hud.blocksDestroyed
-								})]
-							})]
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "mt-6 flex flex-col gap-2.5 sm:flex-row",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-								type: "button",
-								onClick: onRematch,
-								className: "flex flex-1 items-center justify-center gap-2 rounded border border-[#f5c778] bg-[#b8471c] py-3 font-display text-xs font-bold tracking-[0.14em] text-white uppercase hover:bg-[#cf5323]",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, { size: 15 }), t.rematch]
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-								type: "button",
-								onClick: onReturnTitle,
-								className: "flex flex-1 items-center justify-center gap-2 rounded border border-[#d4a459]/40 bg-[#1e1730] py-3 font-display text-xs font-bold tracking-[0.12em] text-[#f3e3c6] uppercase hover:border-[#f0c77c]",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(House, { size: 15 }), t.returnToTitle]
-							})]
-						})
-					]
-				})
+			hud.phase === "match_over" && !layoutEditorOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(MatchResultsModal, {
+				hud,
+				lang,
+				onRematch,
+				onReturnTitle
 			})
 		]
 	});
@@ -59870,6 +61465,32 @@ var LayoutEditorOverlay = ({ settings, selectedControl, lang, onChangeLanguage, 
 				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "grid max-h-[60vh] gap-2 overflow-y-auto border-t border-white/10 pt-2 sm:grid-cols-2",
 					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center justify-between rounded border border-white/10 bg-[#1a1428] px-2.5 py-1 text-[11px] sm:col-span-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "text-[#c7b7a3]",
+								children: t.cameraViewLabel
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-1",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => onChangeSettings({
+										...settings,
+										cameraPerspective: "first"
+									}),
+									className: `rounded px-2.5 py-0.5 text-[10px] font-bold ${settings.cameraPerspective === "first" ? "bg-[#e4b464] text-[#140f1e]" : "bg-[#120e1c] text-[#bfb09d] hover:text-white"}`,
+									children: t.firstPerson
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => onChangeSettings({
+										...settings,
+										cameraPerspective: "third"
+									}),
+									className: `rounded px-2.5 py-0.5 text-[10px] font-bold ${settings.cameraPerspective === "third" ? "bg-[#e4b464] text-[#140f1e]" : "bg-[#120e1c] text-[#bfb09d] hover:text-white"}`,
+									children: t.thirdPerson
+								})]
+							})]
+						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
 							className: "flex items-center gap-2 text-[11px]",
 							children: [
@@ -60658,6 +62279,7 @@ var INITIAL_HUD = {
 	arenaId: "sanctum",
 	lanMode: "ffa",
 	eventsEnabled: true,
+	cameraPerspective: "first",
 	hp: 100,
 	maxHp: 100,
 	shield: 0,
@@ -60675,6 +62297,7 @@ var INITIAL_HUD = {
 	rivalRounds: 0,
 	teamRounds: [0, 0],
 	roster: [],
+	matchStats: [],
 	roundNumber: 1,
 	roundsToWin: 3,
 	roundTimer: 120,
@@ -60685,6 +62308,10 @@ var INITIAL_HUD = {
 	wardMaxCooldown: 2,
 	blinkCooldown: 0,
 	blinkMaxCooldown: 2.5,
+	skill1Cooldown: 0,
+	skill1MaxCooldown: 7.5,
+	skill2Cooldown: 0,
+	skill2MaxCooldown: 11,
 	slotCooldowns: [
 		0,
 		0,
@@ -60793,7 +62420,8 @@ function App() {
 			sensitivity: initialCfg.lookSensitivity,
 			deadzone: initialCfg.lookDeadzone,
 			smoothing: initialCfg.lookSmoothing,
-			invertY: initialCfg.invertY
+			invertY: initialCfg.invertY,
+			perspective: initialCfg.cameraPerspective
 		});
 		engine.setDeviceSettings({
 			hapticsEnabled: initialCfg.hapticsEnabled,
@@ -60814,7 +62442,8 @@ function App() {
 			sensitivity: active.lookSensitivity,
 			deadzone: active.lookDeadzone,
 			smoothing: active.lookSmoothing,
-			invertY: active.invertY
+			invertY: active.invertY,
+			perspective: active.cameraPerspective
 		});
 		engineRef.current?.setDeviceSettings({
 			hapticsEnabled: active.hapticsEnabled,
@@ -60827,6 +62456,18 @@ function App() {
 		draftSettings,
 		layoutEditorOpen
 	]);
+	const handleToggleCameraPerspective = (0, import_react.useCallback)(() => {
+		setControlsSettings((prev) => {
+			const nextPersp = prev.cameraPerspective === "third" ? "first" : "third";
+			const next = {
+				...prev,
+				cameraPerspective: nextPersp
+			};
+			saveControlsSettings(next);
+			engineRef.current?.setCameraPerspective(nextPersp);
+			return next;
+		});
+	}, []);
 	const handleSelectArena = (0, import_react.useCallback)((arenaId) => {
 		setSelectedArenaId(arenaId);
 		engineRef.current?.setArena(arenaId);
@@ -61007,6 +62648,7 @@ function App() {
 				onToggleLanguage: handleToggleLanguage,
 				onToggleMute: handleToggleMute,
 				onToggleTouch: () => setTouchEnabled((v) => !v),
+				onToggleCameraPerspective: handleToggleCameraPerspective,
 				onOpenLayoutEditor: handleOpenLayoutEditor,
 				onPause: () => engineRef.current?.setPaused(true),
 				onResume: () => engineRef.current?.setPaused(false),
@@ -61023,7 +62665,9 @@ function App() {
 				onCastRelease: () => engineRef.current?.triggerCastRelease(),
 				onWard: () => engineRef.current?.triggerWard(),
 				onBlink: () => engineRef.current?.triggerBlink(),
-				onJump: () => engineRef.current?.triggerJump()
+				onJump: () => engineRef.current?.triggerJump(),
+				onSkill1: () => engineRef.current?.triggerSkillVolley(),
+				onSkill2: () => engineRef.current?.triggerSkillBulwark()
 			}),
 			layoutEditorOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(AndroidTouchOverlay, {
 				hud,
@@ -61041,6 +62685,8 @@ function App() {
 				onWard: () => {},
 				onBlink: () => {},
 				onJump: () => {},
+				onSkill1: () => {},
+				onSkill2: () => {},
 				onSelectSlot: () => {},
 				onCycleWeave: () => {}
 			}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LayoutEditorOverlay, {

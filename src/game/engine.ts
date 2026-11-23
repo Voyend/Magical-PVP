@@ -12,6 +12,7 @@ import {
 import { sanctumAudio } from './audio';
 import { triggerHaptic } from './lanDiscovery';
 import {
+  animateWizardRig,
   buildDestructibleBlockMesh,
   buildFirstPersonHands,
   buildPowerUpRelicMesh,
@@ -25,6 +26,7 @@ import {
   POWERUP_COLORS,
   PowerUpVisual,
   updateWizardNameplate,
+  WizardAnimInput,
   WizardRig,
 } from './models';
 import { AsyncResourceLoader } from './resourceLoader';
@@ -36,6 +38,7 @@ import {
   ActiveBuffs,
   ArenaEventKind,
   ArenaId,
+  CameraPerspective,
   ComputedSpell,
   DestructibleBlueprint,
   GameMode,
@@ -47,6 +50,7 @@ import {
   LanMatchMode,
   LoadingProgress,
   LoadingStage,
+  PlayerMatchStats,
   PowerUpKind,
   PowerUpState,
   RuneType,
@@ -56,13 +60,33 @@ import {
 // Reusable scratch math objects (zero GC in render loop)
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
+const _v3 = new THREE.Vector3();
+const _camPivot = new THREE.Vector3();
+const _camDesired = new THREE.Vector3();
+const _aimTarget = new THREE.Vector3();
 const _fwd = new THREE.Vector3();
 const _right = new THREE.Vector3();
+const _up = new THREE.Vector3();
 const _mat4 = new THREE.Matrix4();
 const _quat = new THREE.Quaternion();
 const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const _scale = new THREE.Vector3();
 const _tmpColor = new THREE.Color();
+const _animInput: WizardAnimInput = {
+  vx: 0,
+  vy: 0,
+  vz: 0,
+  yaw: 0,
+  pitch: 0,
+  onGround: true,
+  charging: 0,
+  warding: false,
+  castRecoil: 0,
+  hitFlash: 0,
+  alive: true,
+  activeRuneHex: 0xff642e,
+  seed: 0,
+};
 
 const FFA_SLOT_ACCENTS = [0xe11d48, 0x38bdf8, 0xa855f7, 0x10b981];
 const TEAM_ACCENTS: [number, number] = [0xf59e0b, 0x38bdf8];
@@ -74,25 +98,36 @@ const EVENT_KINDS: ArenaEventKind[] = [
   'sanctum_quake',
 ];
 
+type AiTacticalState = 'duel' | 'seek_relic' | 'take_cover' | 'flank_push' | 'dodge_meteor';
+
 interface RemoteWizardActor {
   id: string;
   name: string;
   slotIndex: number;
   team: 0 | 1;
   pos: THREE.Vector3;
+  prevPos: THREE.Vector3;
   targetPos: THREE.Vector3;
   vel: THREE.Vector3;
   yaw: number;
   targetYaw: number;
+  pitch: number;
+  onGround: boolean;
   hp: number;
   maxHp: number;
   shield: number;
   alive: boolean;
   warding: boolean;
   charging: number;
+  castRecoil: number;
   activeRune: RuneType;
   roundsWon: number;
   kills: number;
+  shotsFired: number;
+  shotsHit: number;
+  blocksDestroyed: number;
+  parries: number;
+  damageDealt: number;
   isHost: boolean;
   slowTimer: number;
   hitFlash: number;
@@ -112,6 +147,7 @@ interface ActiveProjectile {
   maxAge: number;
   mesh: THREE.Group;
   reflected: boolean;
+  didHitWizard: boolean;
 }
 
 interface ActiveNova {
@@ -207,6 +243,7 @@ export class SanctumEngine {
   private braziers: THREE.Mesh[] = [];
   private floaters: THREE.Object3D[] = [];
   private fpHands: FirstPersonHandsRig | null = null;
+  private localWizardRig: WizardRig | null = null;
   private remoteWizards = new Map<string, RemoteWizardActor>();
   private destructibles = new Map<string, DestructibleVisual>();
   private powerups = new Map<string, PowerUpVisual>();
@@ -284,6 +321,10 @@ export class SanctumEngine {
   private selfAlive = true;
   private selfTeam: 0 | 1 = 0;
   private selfKills = 0;
+  private selfShotsFired = 0;
+  private selfShotsHit = 0;
+  private selfBlocksDestroyed = 0;
+  private selfDamageDealt = 0;
   private isHost = false;
   private playerPos = new THREE.Vector3(0, 0.52, 18.8);
   private playerVel = new THREE.Vector3();
@@ -295,6 +336,8 @@ export class SanctumEngine {
   private lookDeadzone = 2;
   private lookSmoothing = 0.35;
   private invertY = false;
+  private cameraPerspective: CameraPerspective = 'first';
+  private camThirdBlend = 0;
   private hapticsEnabled = true;
   private gyroEnabled = false;
   private gyroSensitivity = 1.0;
@@ -313,8 +356,9 @@ export class SanctumEngine {
   private playerSlowTimer = 0;
   private playerBurnTimer = 0;
   private playerBurnTick = 0;
+  private playerHitFlash = 0;
 
-  // Player Skills (Charge, Ward/Parry, Blink)
+  // Player Skills (Charge, Ward/Parry, Blink + 2 Dedicated Secondary Skills)
   private isCharging = false;
   private chargeTime = 0;
   private wardTimer = 0;
@@ -326,6 +370,13 @@ export class SanctumEngine {
   private blinkCooldown = 0;
   private readonly blinkMaxCooldown = 2.5;
   private blinkIframes = 0;
+  private skill1Cooldown = 0;
+  private readonly skill1MaxCooldown = 7.5;
+  private skill2Cooldown = 0;
+  private readonly skill2MaxCooldown = 11.0;
+  private pendingVolleyShots = 0;
+  private volleyShotTimer = 0;
+  private volleyRune: RuneType = 'fulgur';
   private fovKick = 0;
 
   // Feedback Timers
@@ -333,8 +384,10 @@ export class SanctumEngine {
   private parryBannerTimer = 0;
   private damageFlash = 0;
 
-  // Solo AI Brain (drives remoteWizards.get('ai_valen'))
+  // Solo AI Tactical Brain (drives remoteWizards.get('ai_valen'))
   private readonly soloAiId = 'ai_valen';
+  private aiState: AiTacticalState = 'duel';
+  private aiStateTimer = 1.6;
   private aiStrafeDir = 1;
   private aiStrafeTimer = 1.6;
   private aiCastCooldown = 1.8;
@@ -342,7 +395,16 @@ export class SanctumEngine {
   private aiWindupDuration = 0.58;
   private aiPendingSpell: ComputedSpell | null = null;
   private aiWardTimer = 0;
-  private aiWardCooldown = 4.5;
+  private aiWardCooldown = 5.5;
+  private aiBlinkCooldown = 6.5;
+  private aiJumpCooldown = 2.8;
+  private aiSkillCooldown = 9.0;
+  private aiCoverGoal = new THREE.Vector3();
+  private aiHasCoverGoal = false;
+  private aiEvaluatedProjectiles = new Set<string>();
+  private aiOverdriveTimer = 0;
+  private aiZephyrTimer = 0;
+  private lanMatchStatsOverride: PlayerMatchStats[] | null = null;
 
   // Input State (Desktop + Android Touch)
   private keys = new Set<string>();
@@ -436,6 +498,15 @@ export class SanctumEngine {
     this.fpHands = buildFirstPersonHands();
     this.camera.add(this.fpHands.root);
     this.fpHands.root.visible = false;
+    this.localWizardRig = buildWizardRig(
+      this.textures,
+      this.isSoftwareGl,
+      0xf59e0b,
+      this.selfName,
+      true
+    );
+    this.localWizardRig.root.visible = false;
+    this.scene.add(this.localWizardRig.root);
     this.syncHandGems();
 
     await this.nextFrame();
@@ -959,6 +1030,11 @@ export class SanctumEngine {
     alive?: boolean;
     roundsWon?: number;
     kills?: number;
+    shotsFired?: number;
+    shotsHit?: number;
+    blocksDestroyed?: number;
+    parries?: number;
+    damageDealt?: number;
     isHost?: boolean;
   }): RemoteWizardActor {
     const accent = this.getAccentColor(data.slotIndex, data.team);
@@ -969,6 +1045,7 @@ export class SanctumEngine {
       existing.slotIndex = data.slotIndex;
       existing.team = data.team;
       existing.pos.set(data.x, data.y, data.z);
+      existing.prevPos.set(data.x, data.y, data.z);
       existing.targetPos.set(data.x, data.y, data.z);
       existing.yaw = data.yaw;
       existing.targetYaw = data.yaw;
@@ -978,9 +1055,15 @@ export class SanctumEngine {
       existing.alive = data.alive ?? data.hp > 0;
       existing.roundsWon = data.roundsWon ?? existing.roundsWon;
       existing.kills = data.kills ?? existing.kills;
+      if (typeof data.shotsFired === 'number') existing.shotsFired = data.shotsFired;
+      if (typeof data.shotsHit === 'number') existing.shotsHit = data.shotsHit;
+      if (typeof data.blocksDestroyed === 'number') existing.blocksDestroyed = data.blocksDestroyed;
+      if (typeof data.parries === 'number') existing.parries = data.parries;
+      if (typeof data.damageDealt === 'number') existing.damageDealt = data.damageDealt;
       existing.isHost = Boolean(data.isHost);
       existing.rig.root.position.copy(existing.pos);
       existing.rig.root.visible = existing.alive;
+      if (existing.alive) existing.rig.deathProgress = 0;
       if (needsLabelRefresh) {
         updateWizardNameplate(existing.rig, existing.name, accent);
       }
@@ -990,7 +1073,7 @@ export class SanctumEngine {
     if (!this.textures) {
       throw new Error('Textures not yet loaded');
     }
-    const rig = buildWizardRig(this.textures, this.isSoftwareGl, accent, data.name);
+    const rig = buildWizardRig(this.textures, this.isSoftwareGl, accent, data.name, false);
     rig.root.position.set(data.x, data.y, data.z);
     rig.root.visible = data.alive ?? data.hp > 0;
     this.scene.add(rig.root);
@@ -1001,19 +1084,28 @@ export class SanctumEngine {
       slotIndex: data.slotIndex,
       team: data.team,
       pos: new THREE.Vector3(data.x, data.y, data.z),
+      prevPos: new THREE.Vector3(data.x, data.y, data.z),
       targetPos: new THREE.Vector3(data.x, data.y, data.z),
       vel: new THREE.Vector3(),
       yaw: data.yaw,
       targetYaw: data.yaw,
+      pitch: 0,
+      onGround: true,
       hp: data.hp,
       maxHp: data.maxHp,
       shield: data.shield ?? 0,
       alive: data.alive ?? data.hp > 0,
       warding: false,
       charging: 0,
+      castRecoil: 0,
       activeRune: 'ignis',
       roundsWon: data.roundsWon ?? 0,
       kills: data.kills ?? 0,
+      shotsFired: data.shotsFired ?? 0,
+      shotsHit: data.shotsHit ?? 0,
+      blocksDestroyed: data.blocksDestroyed ?? 0,
+      parries: data.parries ?? 0,
+      damageDealt: data.damageDealt ?? 0,
       isHost: Boolean(data.isHost),
       slowTimer: 0,
       hitFlash: 0,
@@ -1039,7 +1131,6 @@ export class SanctumEngine {
       shield: 0,
       alive: true,
       roundsWon: this.rivalRounds,
-      kills: 0,
       isHost: false,
     });
   }
@@ -1124,6 +1215,11 @@ export class SanctumEngine {
       this.selfTeam = 0;
       this.selfAlive = true;
       this.selfKills = 0;
+      this.selfShotsFired = 0;
+      this.selfShotsHit = 0;
+      this.selfBlocksDestroyed = 0;
+      this.selfDamageDealt = 0;
+      this.lanMatchStatsOverride = null;
       this.isHost = true;
       this.roundNumber = 1;
       this.playerRounds = 0;
@@ -1134,13 +1230,14 @@ export class SanctumEngine {
       this.roundWinnerLabel = null;
       this.matchWinnerLabel = null;
       this.feed = [];
+      this.syncLocalWizardAccent();
 
       this.clearRemoteWizards();
       this.ensureSoloAiWizard();
       this.resetRoundEntities(0, false);
       this.phase = 'playing';
-      if (this.fpHands) this.fpHands.root.visible = true;
-      this.pushFeed('Duel begun — Parry, shatter cover, or claim relics!', '#f59e0b');
+      this.syncViewVisibility();
+      this.pushFeed('Duel begun — Parry, use Volley [R] / Bulwark [C], or toggle 3P [V]!', '#f59e0b');
       this.requestPointerLockSafe();
       this.emitHud();
     };
@@ -1259,6 +1356,8 @@ export class SanctumEngine {
     this.phase = 'title';
     this.mode = 'solo';
     if (this.fpHands) this.fpHands.root.visible = false;
+    if (this.localWizardRig) this.localWizardRig.root.visible = false;
+    this.pendingVolleyShots = 0;
     this.clearProjectiles();
     this.clearNovas();
     this.clearMeteors();
@@ -1329,6 +1428,7 @@ export class SanctumEngine {
     deadzone?: number;
     smoothing: number;
     invertY: boolean;
+    perspective?: CameraPerspective;
   }): void {
     this.lookSensitivity = THREE.MathUtils.clamp(opts.sensitivity, 0.2, 3.5);
     if (typeof opts.deadzone === 'number') {
@@ -1336,6 +1436,45 @@ export class SanctumEngine {
     }
     this.lookSmoothing = THREE.MathUtils.clamp(opts.smoothing, 0, 1);
     this.invertY = Boolean(opts.invertY);
+    if (opts.perspective === 'first' || opts.perspective === 'third') {
+      this.cameraPerspective = opts.perspective;
+      this.syncViewVisibility();
+    }
+  }
+
+  public setCameraPerspective(perspective: CameraPerspective): void {
+    if (this.cameraPerspective === perspective) return;
+    this.cameraPerspective = perspective;
+    this.syncViewVisibility();
+    this.emitHud();
+  }
+
+  public toggleCameraPerspective(): CameraPerspective {
+    const next: CameraPerspective = this.cameraPerspective === 'first' ? 'third' : 'first';
+    this.setCameraPerspective(next);
+    return next;
+  }
+
+  private syncLocalWizardAccent(): void {
+    if (!this.localWizardRig) return;
+    const accent =
+      this.mode === 'lan' && this.lanMode === 'teams'
+        ? TEAM_ACCENTS[this.selfTeam]
+        : 0xf59e0b;
+    this.localWizardRig.accentClothMat.color.setHex(accent);
+  }
+
+  private syncViewVisibility(): void {
+    const isPlayingAlive =
+      (this.phase === 'playing' || this.phase === 'paused' || this.phase === 'round_over') &&
+      this.selfAlive;
+    const showThird = isPlayingAlive && (this.cameraPerspective === 'third' || this.camThirdBlend > 0.16);
+    if (this.fpHands) {
+      this.fpHands.root.visible = isPlayingAlive && !showThird;
+    }
+    if (this.localWizardRig) {
+      this.localWizardRig.root.visible = showThird;
+    }
   }
 
   public setDeviceSettings(opts: {
@@ -1464,6 +1603,89 @@ export class SanctumEngine {
     this.jumpBufferTimer = 0.13;
   }
 
+  /**
+   * Separate Skill 1 (Key R / Touch Button): Starfall Volley
+   * Rapid 3-bolt arcane barrage with zero mana cost & 7.5s cooldown.
+   */
+  public triggerSkillVolley(): void {
+    if (this.phase !== 'playing' || !this.selfAlive || this.isLoadingArena) return;
+    sanctumAudio.unlock();
+    if (this.skill1Cooldown > 0) return;
+    this.skill1Cooldown = this.skill1MaxCooldown;
+    this.volleyRune = this.computedSpells[this.activeSlot].recipe.runeA;
+    this.pendingVolleyShots = 3;
+    this.volleyShotTimer = 0;
+    this.recoilKick = 0.24;
+    this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.16);
+    sanctumAudio.playSkillVolley();
+    triggerHaptic('cast', this.hapticsEnabled);
+    this.pushFeed('Starfall Volley unleashed!', RUNE_META[this.volleyRune].color);
+    this.emitHud();
+  }
+
+  /**
+   * Separate Skill 2 (Key C / Touch Button): Runic Bulwark
+   * Summons a destructible stone barrier ahead, grants +22 temporary Shield,
+   * and emits a defensive shockwave pushing nearby rivals away (11s cooldown).
+   */
+  public triggerSkillBulwark(): void {
+    if (this.phase !== 'playing' || !this.selfAlive || this.isLoadingArena) return;
+    sanctumAudio.unlock();
+    if (this.skill2Cooldown > 0) return;
+    this.skill2Cooldown = this.skill2MaxCooldown;
+    this.recoilKick = 0.26;
+    this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.22);
+    this.playerShield = Math.min(this.playerMaxShield, this.playerShield + 22);
+    sanctumAudio.playSkillBulwark();
+    triggerHaptic('pickup', this.hapticsEnabled);
+
+    _fwd.set(-Math.sin(this.playerYaw), 0, -Math.cos(this.playerYaw)).normalize();
+    const bx = this.playerPos.x + _fwd.x * 3.8;
+    const bz = this.playerPos.z + _fwd.z * 3.8;
+    if (Math.hypot(bx, bz) < ARENA_RADIUS - 2.0) {
+      const bp: DestructibleBlueprint = {
+        id: `bulwark-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+        kind: 'bastion',
+        x: bx,
+        y: groundHeightAt(bx, bz, this.arenaId),
+        z: bz,
+        width: 3.5,
+        height: 2.35,
+        depth: 0.92,
+        rotY: this.playerYaw,
+        maxHp: 110,
+        hp: 110,
+        destroyed: false,
+      };
+      this.spawnSingleDestructible(bp);
+      if (this.mode === 'lan' && this.ws?.readyState === WebSocket.OPEN) {
+        this.ws.send(JSON.stringify({ type: 'block:spawn', block: bp }));
+      }
+    }
+
+    // Defensive close-range pulse ring
+    this.spawnNovaRing(this.playerPos, 4.4, 0x38bdf8, 0xfacc15);
+    this.spawnBurst(this.playerPos.x, this.playerPos.y + 1.0, this.playerPos.z, 0x38bdf8, 22, 6.5);
+    for (const target of this.remoteWizards.values()) {
+      if (!target.alive) continue;
+      if (this.mode === 'lan' && this.lanMode === 'teams' && target.team === this.selfTeam) continue;
+      const dx = target.pos.x - this.playerPos.x;
+      const dz = target.pos.z - this.playerPos.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 4.8 && d > 0.01) {
+        const push = (1 - d / 4.8) * 11;
+        target.vel.x += (dx / d) * push;
+        target.vel.z += (dz / d) * push;
+      }
+    }
+
+    if (this.mode === 'lan' && this.ws?.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({ type: 'skill:bulwark' }));
+    }
+    this.pushFeed('Runic Bulwark raised (+22 Shield)!', '#38bdf8');
+    this.emitHud();
+  }
+
   public requestPointerLockSafe(): void {
     try {
       const el = this.renderer.domElement;
@@ -1533,6 +1755,15 @@ export class SanctumEngine {
       this.playerRounds = 0;
       this.rivalRounds = 0;
       this.selfKills = 0;
+      this.selfShotsFired = 0;
+      this.selfShotsHit = 0;
+      this.selfBlocksDestroyed = 0;
+      this.selfDamageDealt = 0;
+      this.parryCount = 0;
+      this.skill1Cooldown = 0;
+      this.skill2Cooldown = 0;
+      this.pendingVolleyShots = 0;
+      this.lanMatchStatsOverride = null;
       this.matchWinner = null;
       this.roundWinner = null;
       this.roundWinnerLabel = null;
@@ -1599,13 +1830,19 @@ export class SanctumEngine {
               this.selfAlive = p.alive !== false;
               this.playerRounds = Number(p.roundsWon ?? 0);
               this.selfKills = Number(p.kills ?? 0);
+              this.selfShotsFired = Number(p.shotsFired ?? 0);
+              this.selfShotsHit = Number(p.shotsHit ?? 0);
+              this.selfBlocksDestroyed = Number(p.blocksDestroyed ?? 0);
+              this.parryCount = Number(p.parries ?? 0);
+              this.selfDamageDealt = Number(p.damageDealt ?? 0);
             } else if (pid) {
               this.applyRemotePlayerRecord(p);
             }
           }
 
           this.phase = 'playing';
-          if (this.fpHands) this.fpHands.root.visible = this.selfAlive;
+          this.syncLocalWizardAccent();
+          this.syncViewVisibility();
           this.pushFeed(`Joined LAN Arena ${this.roomCode}`, '#38bdf8');
           this.requestPointerLockSafe();
           this.emitHud();
@@ -1649,6 +1886,7 @@ export class SanctumEngine {
       const team: 0 | 1 = Number(msg.team ?? 0) === 1 ? 1 : 0;
       if (id === this.selfLanId) {
         this.selfTeam = team;
+        this.syncLocalWizardAccent();
       } else {
         const w = this.remoteWizards.get(id);
         if (w) {
@@ -1669,6 +1907,7 @@ export class SanctumEngine {
         Number(msg.z ?? w.targetPos.z)
       );
       w.targetYaw = Number(msg.yaw ?? w.targetYaw);
+      w.pitch = Number(msg.pitch ?? w.pitch);
       w.warding = Boolean(msg.warding);
       w.charging = Number(msg.charging ?? 0);
       if (typeof msg.activeRune === 'string') {
@@ -1687,6 +1926,12 @@ export class SanctumEngine {
       const vel = new THREE.Vector3(velArr[0], velArr[1], velArr[2]);
       const ownerId = String(msg.ownerId ?? 'remote');
       const ownerTeam: 0 | 1 = Number(msg.ownerTeam ?? 1) === 1 ? 1 : 0;
+      const caster = this.remoteWizards.get(ownerId);
+      if (caster) {
+        caster.castRecoil = 0.3;
+        if (type === 'spell:cast') caster.shotsFired += 1;
+        else caster.parries += 1;
+      }
       this.spawnProjectile(
         'remote',
         ownerId,
@@ -1704,6 +1949,12 @@ export class SanctumEngine {
     if (type === 'spell:nova') {
       const originArr = msg.origin as [number, number, number];
       if (!originArr) return;
+      const ownerId = String(msg.ownerId ?? '');
+      const caster = this.remoteWizards.get(ownerId);
+      if (caster) {
+        caster.castRecoil = 0.34;
+        caster.shotsFired += 1;
+      }
       this.spawnNovaRing(
         new THREE.Vector3(originArr[0], originArr[1], originArr[2]),
         Number(msg.radius ?? 8),
@@ -1723,6 +1974,13 @@ export class SanctumEngine {
       vis.blueprint.destroyed = Boolean(msg.destroyed);
       vis.hitFlash = 0.2;
       if (vis.blueprint.destroyed && !wasDestroyed) {
+        const attackerId = String(msg.attackerId ?? '');
+        if (attackerId === this.selfLanId) {
+          this.selfBlocksDestroyed += 1;
+        } else if (attackerId) {
+          const w = this.remoteWizards.get(attackerId);
+          if (w) w.blocksDestroyed += 1;
+        }
         this.shatterDestructibleVisual(vis, (msg.rune as RuneType) ?? 'ignis');
       } else {
         this.updateBlockDamageVisual(vis);
@@ -1827,18 +2085,28 @@ export class SanctumEngine {
         this.playerShield = shield;
         this.selfAlive = alive;
         if (!alive) {
-          if (this.fpHands) this.fpHands.root.visible = false;
+          this.syncViewVisibility();
           this.resetMovementAndInputState();
         }
-        this.damageFlash = Math.min(1, this.damageFlash + 0.65);
-        this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.45);
-        sanctumAudio.playHitConfirm(true);
-        triggerHaptic('damage', this.hapticsEnabled);
-        const kb = msg.knockback as [number, number, number] | undefined;
-        if (kb) {
-          this.playerVel.x += kb[0];
-          this.playerVel.y += kb[1];
-          this.playerVel.z += kb[2];
+        if (dmg > 0) {
+          this.playerHitFlash = 0.25;
+          this.damageFlash = Math.min(1, this.damageFlash + 0.65);
+          this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.45);
+          sanctumAudio.playHitConfirm(true);
+          triggerHaptic('damage', this.hapticsEnabled);
+          const kb = msg.knockback as [number, number, number] | undefined;
+          if (kb) {
+            this.playerVel.x += kb[0];
+            this.playerVel.y += kb[1];
+            this.playerVel.z += kb[2];
+          }
+          if (attackerId && attackerId !== this.selfLanId) {
+            const att = this.remoteWizards.get(attackerId);
+            if (att) {
+              att.shotsHit += 1;
+              att.damageDealt += dmg;
+            }
+          }
         }
       } else {
         const target = this.remoteWizards.get(targetId);
@@ -1847,21 +2115,28 @@ export class SanctumEngine {
           target.hp = hp;
           target.shield = shield;
           target.alive = alive;
-          target.hitFlash = 0.22;
-          target.rig.root.visible = alive;
-          if (attackerId === this.selfLanId) {
+          if (dmg > 0) {
+            target.hitFlash = 0.24;
+          }
+          if (attackerId === this.selfLanId && dmg > 0) {
+            this.selfDamageDealt += dmg;
             this.hitMarkerTimer = 0.24;
             sanctumAudio.playHitConfirm(false);
             triggerHaptic('hit', this.hapticsEnabled);
-            if (dmg > 0) {
-              this.pushFeed(`Hit ${target.name} for ${Math.round(dmg)}`, '#fbbf24');
-            }
+            this.pushFeed(`Hit ${target.name} for ${Math.round(dmg)}`, '#fbbf24');
             if (wasAlive && !alive) {
               this.selfKills += 1;
               this.spawnBurst(target.pos.x, target.pos.y + 1.1, target.pos.z, 0xf59e0b, 28, 9);
             }
-          } else if (wasAlive && !alive) {
-            this.spawnBurst(target.pos.x, target.pos.y + 1.1, target.pos.z, 0xf59e0b, 24, 8);
+          } else if (dmg > 0) {
+            const att = this.remoteWizards.get(attackerId);
+            if (att) {
+              att.shotsHit += 1;
+              att.damageDealt += dmg;
+            }
+            if (wasAlive && !alive) {
+              this.spawnBurst(target.pos.x, target.pos.y + 1.1, target.pos.z, 0xf59e0b, 24, 8);
+            }
           }
         }
       }
@@ -1879,17 +2154,74 @@ export class SanctumEngine {
         this.teamRounds = [Number(tr[0]), Number(tr[1])];
       }
       const scores =
-        (msg.scores as Array<{ id: string; roundsWon: number; kills?: number }>) ?? [];
+        (msg.scores as Array<{
+          id: string;
+          name?: string;
+          slotIndex?: number;
+          team?: number;
+          roundsWon: number;
+          kills?: number;
+          shotsFired?: number;
+          shotsHit?: number;
+          blocksDestroyed?: number;
+          parries?: number;
+          damageDealt?: number;
+        }>) ?? [];
+      const parsedStats: PlayerMatchStats[] = [];
       for (const s of scores) {
+        const shotsFired = Number(s.shotsFired ?? 0);
+        const shotsHit = Number(s.shotsHit ?? 0);
+        const accuracy =
+          shotsFired > 0 ? Math.min(100, Math.round((shotsHit / shotsFired) * 100)) : 0;
         if (s.id === this.selfLanId) {
           this.playerRounds = s.roundsWon;
           if (typeof s.kills === 'number') this.selfKills = s.kills;
+          if (typeof s.shotsFired === 'number') this.selfShotsFired = s.shotsFired;
+          if (typeof s.shotsHit === 'number') this.selfShotsHit = s.shotsHit;
+          if (typeof s.blocksDestroyed === 'number') this.selfBlocksDestroyed = s.blocksDestroyed;
+          if (typeof s.parries === 'number') this.parryCount = s.parries;
+          if (typeof s.damageDealt === 'number') this.selfDamageDealt = s.damageDealt;
+          parsedStats.push({
+            id: s.id,
+            name: String(s.name ?? this.selfName),
+            slotIndex: Number(s.slotIndex ?? this.selfSlotIndex),
+            team: Number(s.team ?? this.selfTeam) === 1 ? 1 : 0,
+            isSelf: true,
+            roundsWon: s.roundsWon,
+            kills: this.selfKills,
+            shotsFired: this.selfShotsFired,
+            shotsHit: this.selfShotsHit,
+            accuracy,
+            blocksDestroyed: this.selfBlocksDestroyed,
+            parries: this.parryCount,
+            damageDealt: Math.round(this.selfDamageDealt),
+          });
         } else {
           const w = this.remoteWizards.get(s.id);
           if (w) {
             w.roundsWon = s.roundsWon;
             if (typeof s.kills === 'number') w.kills = s.kills;
+            if (typeof s.shotsFired === 'number') w.shotsFired = s.shotsFired;
+            if (typeof s.shotsHit === 'number') w.shotsHit = s.shotsHit;
+            if (typeof s.blocksDestroyed === 'number') w.blocksDestroyed = s.blocksDestroyed;
+            if (typeof s.parries === 'number') w.parries = s.parries;
+            if (typeof s.damageDealt === 'number') w.damageDealt = s.damageDealt;
           }
+          parsedStats.push({
+            id: s.id,
+            name: String(s.name ?? w?.name ?? 'Rival Wizard'),
+            slotIndex: Number(s.slotIndex ?? w?.slotIndex ?? 1),
+            team: Number(s.team ?? w?.team ?? 1) === 1 ? 1 : 0,
+            isSelf: false,
+            roundsWon: s.roundsWon,
+            kills: Number(s.kills ?? w?.kills ?? 0),
+            shotsFired,
+            shotsHit,
+            accuracy,
+            blocksDestroyed: Number(s.blocksDestroyed ?? w?.blocksDestroyed ?? 0),
+            parries: Number(s.parries ?? w?.parries ?? 0),
+            damageDealt: Math.round(Number(s.damageDealt ?? w?.damageDealt ?? 0)),
+          });
         }
       }
 
@@ -1903,6 +2235,9 @@ export class SanctumEngine {
       this.resetMovementAndInputState();
       sanctumAudio.playRoundEnd(won);
       if (matchOver) {
+        if (parsedStats.length > 0) {
+          this.lanMatchStatsOverride = parsedStats;
+        }
         this.matchWinner = won ? 'player' : 'rival';
         this.matchWinnerLabel = winnerLabel;
         this.phase = 'match_over';
@@ -1941,6 +2276,8 @@ export class SanctumEngine {
       this.clearPowerups();
       this.activeEvent = null;
       this.buffs = { overdrive: 0, aether: 0, zephyr: 0 };
+      this.pendingVolleyShots = 0;
+      this.lanMatchStatsOverride = null;
 
       void this.loadArenaAsync(newArena, {
         blocksOverride: blocks,
@@ -1968,11 +2305,20 @@ export class SanctumEngine {
               this.selfAlive = true;
               this.playerRounds = Number(p.roundsWon ?? 0);
               this.selfKills = Number(p.kills ?? 0);
+              this.selfShotsFired = Number(p.shotsFired ?? 0);
+              this.selfShotsHit = Number(p.shotsHit ?? 0);
+              this.selfBlocksDestroyed = Number(p.blocksDestroyed ?? 0);
+              this.parryCount = Number(p.parries ?? 0);
+              this.selfDamageDealt = Number(p.damageDealt ?? 0);
               this.slotCooldowns = [0, 0, 0];
               this.wardCooldown = 0;
               this.blinkCooldown = 0;
+              this.skill1Cooldown = 0;
+              this.skill2Cooldown = 0;
             } else if (pid) {
-              this.applyRemotePlayerRecord(p);
+              const actor = this.applyRemotePlayerRecord(p);
+              actor.rig.deathProgress = 0;
+              actor.rig.root.visible = true;
             }
           }
           for (const id of Array.from(this.remoteWizards.keys())) {
@@ -1989,7 +2335,8 @@ export class SanctumEngine {
           this.roundWinnerLabel = null;
           this.matchWinnerLabel = null;
           this.phase = 'playing';
-          if (this.fpHands) this.fpHands.root.visible = true;
+          this.syncLocalWizardAccent();
+          this.syncViewVisibility();
           this.pushFeed(`Round ${this.roundNumber} — Fight!`, '#f59e0b');
           this.emitHud();
         },
@@ -2014,6 +2361,11 @@ export class SanctumEngine {
       roundsWon: Number(p.roundsWon ?? 0),
       kills: Number(p.kills ?? 0),
       isHost: Boolean(p.isHost),
+      shotsFired: Number(p.shotsFired ?? 0),
+      shotsHit: Number(p.shotsHit ?? 0),
+      blocksDestroyed: Number(p.blocksDestroyed ?? 0),
+      parries: Number(p.parries ?? 0),
+      damageDealt: Number(p.damageDealt ?? 0),
     });
   }
 
@@ -2055,10 +2407,16 @@ export class SanctumEngine {
     this.wardTimer = 0;
     this.wardCooldown = 0;
     this.blinkCooldown = 0;
+    this.skill1Cooldown = 0;
+    this.skill2Cooldown = 0;
+    this.pendingVolleyShots = 0;
+    this.volleyShotTimer = 0;
+    this.playerHitFlash = 0;
     this.slotCooldowns = [0, 0, 0];
 
     const ai = this.ensureSoloAiWizard();
     ai.pos.set(rSpawn.x, groundHeightAt(rSpawn.x, rSpawn.z, this.arenaId), rSpawn.z);
+    ai.prevPos.copy(ai.pos);
     ai.targetPos.copy(ai.pos);
     ai.vel.set(0, 0, 0);
     ai.yaw = rSpawn.yaw;
@@ -2066,19 +2424,36 @@ export class SanctumEngine {
     ai.hp = ai.maxHp;
     ai.shield = 0;
     ai.alive = true;
+    ai.onGround = true;
     ai.warding = false;
     ai.charging = 0;
+    ai.castRecoil = 0;
+    ai.hitFlash = 0;
     ai.slowTimer = 0;
     ai.roundsWon = this.rivalRounds;
+    ai.rig.deathProgress = 0;
     ai.rig.root.position.copy(ai.pos);
     ai.rig.root.visible = true;
 
     this.aiWindupTimer = 0;
     this.aiPendingSpell = null;
     this.aiCastCooldown = 1.6;
+    this.aiWardTimer = 0;
+    this.aiWardCooldown = 5.5;
+    this.aiBlinkCooldown = 6.5;
+    this.aiJumpCooldown = 2.6;
+    this.aiSkillCooldown = 7.0;
+    this.aiState = 'duel';
+    this.aiStateTimer = 2.4;
+    this.aiHasCoverGoal = false;
+    this.aiOverdriveTimer = 0;
+    this.aiZephyrTimer = 0;
+    this.aiEvaluatedProjectiles.clear();
     this.roundTimer = 120;
     this.roundWinner = null;
     this.roundWinnerLabel = null;
+    this.syncLocalWizardAccent();
+    this.syncViewVisibility();
   }
 
   private finishSoloRound(winner: 'player' | 'rival' | 'draw'): void {
@@ -2492,6 +2867,116 @@ export class SanctumEngine {
     this.spawnFlash(origin.x, origin.y + 1.2, origin.z, primaryHex, 9.5, 0.28);
   }
 
+  private computeAimTargetPoint(out: THREE.Vector3): THREE.Vector3 {
+    _euler.set(this.playerPitch, this.playerYaw, 0, 'YXZ');
+    _fwd.set(0, 0, -1).applyEuler(_euler).normalize();
+    const camPos = this.camera.position;
+    const maxDist = 65;
+    const step = 0.85;
+    for (let d = 2.0; d <= maxDist; d += step) {
+      out.copy(camPos).addScaledVector(_fwd, d);
+      // Check remote wizards first
+      for (const w of this.remoteWizards.values()) {
+        if (!w.alive || w.hp <= 0) continue;
+        if (this.mode === 'lan' && this.lanMode === 'teams' && w.team === this.selfTeam) continue;
+        const dist = Math.hypot(out.x - w.pos.x, out.y - (w.pos.y + 1.15), out.z - w.pos.z);
+        if (dist < 1.15) return out;
+      }
+      if (this.checkPointInDestructible(out, 0.25)) return out;
+      const gY = groundHeightAt(out.x, out.z, this.arenaId);
+      if (out.y <= gY + 0.15 && Math.hypot(out.x, out.z) <= ARENA_RADIUS + 2) return out;
+    }
+    return out.copy(camPos).addScaledVector(_fwd, maxDist);
+  }
+
+  private fireVolleyBolt(shotIndex: number): void {
+    const recipe: SpellRecipe = {
+      id: 'starfall_volley',
+      runeA: this.volleyRune,
+      runeB: 'fulgur',
+      shape: 'lance',
+      augment: 'swiftcast',
+    };
+    const baseSpell = computeSpell(recipe);
+    const volleySpell: ComputedSpell = {
+      ...baseSpell,
+      name: 'Starfall Volley',
+      damage: 11,
+      structureDamage: 16,
+      blastRadius: 1.7,
+      speed: 44,
+      projectileRadius: 0.22,
+      knockback: 3.5,
+      isBeamLike: true,
+    };
+
+    this.selfShotsFired += 1;
+    this.recoilKick = Math.max(this.recoilKick, 0.16);
+
+    _euler.set(this.playerPitch, this.playerYaw, 0, 'YXZ');
+    _fwd.set(0, 0, -1).applyEuler(_euler).normalize();
+    _right.set(1, 0, 0).applyEuler(_euler).normalize();
+
+    const spreadOffset = (shotIndex - 1) * 0.032;
+    let origin: THREE.Vector3;
+    let velocity: THREE.Vector3;
+
+    if (this.camThirdBlend > 0.35) {
+      this.computeAimTargetPoint(_aimTarget);
+      origin = new THREE.Vector3(
+        this.playerPos.x + _right.x * 0.48 + _fwd.x * 0.72,
+        this.playerPos.y + 1.44,
+        this.playerPos.z + _right.z * 0.48 + _fwd.z * 0.72
+      );
+      velocity = _aimTarget
+        .clone()
+        .sub(origin)
+        .normalize()
+        .addScaledVector(_right, spreadOffset)
+        .normalize()
+        .multiplyScalar(volleySpell.speed);
+    } else {
+      origin = new THREE.Vector3(
+        this.playerPos.x + _fwd.x * 0.9 + _right.x * ((shotIndex - 1) * 0.22),
+        this.playerPos.y + this.playerHeight - 0.16 + _fwd.y * 0.6,
+        this.playerPos.z + _fwd.z * 0.9 + _right.z * ((shotIndex - 1) * 0.22)
+      );
+      velocity = _fwd
+        .clone()
+        .addScaledVector(_right, spreadOffset)
+        .normalize()
+        .multiplyScalar(volleySpell.speed);
+    }
+
+    const projId = `sv_${Date.now()}_${shotIndex}_${Math.random().toString(36).slice(2, 5)}`;
+    this.spawnProjectile(
+      'player',
+      this.selfLanId ?? 'self',
+      this.selfTeam,
+      volleySpell,
+      origin,
+      velocity,
+      0.1,
+      false,
+      projId
+    );
+    if (shotIndex > 0) {
+      sanctumAudio.playCast(this.volleyRune, 0.1);
+    }
+    if (this.mode === 'lan' && this.ws?.readyState === WebSocket.OPEN) {
+      this.ws.send(
+        JSON.stringify({
+          type: 'spell:cast',
+          spellId: projId,
+          origin: [origin.x, origin.y, origin.z],
+          velocity: [velocity.x, velocity.y, velocity.z],
+          recipe,
+          charge: 0.1,
+        })
+      );
+    }
+  }
+
   private firePlayerSpell(): void {
     const spell = this.computedSpells[this.activeSlot];
     if (this.slotCooldowns[this.activeSlot] > 0) return;
@@ -2505,10 +2990,12 @@ export class SanctumEngine {
     this.slotCooldowns[this.activeSlot] = spell.cooldown;
     this.recoilKick = 0.2 + chargeRatio * 0.14;
     this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.14 + chargeRatio * 0.12);
+    this.selfShotsFired += 1;
     triggerHaptic('cast', this.hapticsEnabled);
 
     _euler.set(this.playerPitch, this.playerYaw, 0, 'YXZ');
     _fwd.set(0, 0, -1).applyEuler(_euler).normalize();
+    _right.set(1, 0, 0).applyEuler(_euler).normalize();
 
     // Special Terra+Terra: Conjure a Destructible Runic Stone Bastion
     if (spell.spawnsBastion) {
@@ -2549,7 +3036,10 @@ export class SanctumEngine {
 
       const dmgBoost = (1 + chargeRatio * 0.35) * (this.buffs.overdrive > 0 ? 1.35 : 1);
       this.applyBlastToBlocks(origin, radius, spell.structureDamage * dmgBoost, spell, true);
-      this.applyBlastToRemoteWizards(origin, radius, spell.damage * dmgBoost, spell);
+      const hitAny = this.applyBlastToRemoteWizards(origin, radius, spell.damage * dmgBoost, spell);
+      if (hitAny) {
+        this.selfShotsHit += 1;
+      }
 
       if (this.mode === 'lan' && this.ws?.readyState === WebSocket.OPEN) {
         this.ws.send(
@@ -2566,13 +3056,26 @@ export class SanctumEngine {
       return;
     }
 
-    const origin = new THREE.Vector3(
-      this.playerPos.x + _fwd.x * 0.85,
-      this.playerPos.y + this.playerHeight - 0.18 + _fwd.y * 0.65,
-      this.playerPos.z + _fwd.z * 0.85
-    );
     const speed = spell.speed * (1 + chargeRatio * 0.22);
-    const velocity = _fwd.clone().multiplyScalar(speed);
+    let origin: THREE.Vector3;
+    let velocity: THREE.Vector3;
+
+    if (this.camThirdBlend > 0.35) {
+      this.computeAimTargetPoint(_aimTarget);
+      origin = new THREE.Vector3(
+        this.playerPos.x + _right.x * 0.48 + _fwd.x * 0.72,
+        this.playerPos.y + 1.46,
+        this.playerPos.z + _right.z * 0.48 + _fwd.z * 0.72
+      );
+      velocity = _aimTarget.clone().sub(origin).normalize().multiplyScalar(speed);
+    } else {
+      origin = new THREE.Vector3(
+        this.playerPos.x + _fwd.x * 0.85,
+        this.playerPos.y + this.playerHeight - 0.18 + _fwd.y * 0.65,
+        this.playerPos.z + _fwd.z * 0.85
+      );
+      velocity = _fwd.clone().multiplyScalar(speed);
+    }
     if (spell.recipe.shape === 'mortar') {
       velocity.y += 5.8;
     }
@@ -2662,6 +3165,7 @@ export class SanctumEngine {
       maxAge: 4.5,
       mesh: group,
       reflected,
+      didHitWizard: false,
     });
   }
 
@@ -2715,6 +3219,12 @@ export class SanctumEngine {
           if (bp.hp <= 0) {
             bp.destroyed = true;
             shatteredAny = true;
+            if (fromPlayer) {
+              this.selfBlocksDestroyed += 1;
+            } else {
+              const ai = this.remoteWizards.get(this.soloAiId);
+              if (ai) ai.blocksDestroyed += 1;
+            }
             this.shatterDestructibleVisual(vis, spell.recipe.runeA);
             if (bp.kind === 'obelisk' && fromPlayer) {
               this.playerMana = Math.min(this.playerMaxMana, this.playerMana + 40);
@@ -2734,7 +3244,8 @@ export class SanctumEngine {
     blastRadius: number,
     directWizardDmg: number,
     spell: ComputedSpell
-  ): void {
+  ): boolean {
+    let hitAny = false;
     for (const target of this.remoteWizards.values()) {
       if (!target.alive || target.hp <= 0) continue;
       // Friendly fire off in 2v2 Teams mode
@@ -2749,6 +3260,7 @@ export class SanctumEngine {
       );
       if (rDist > blastRadius + 0.65) continue;
 
+      hitAny = true;
       const falloff =
         rDist < 1.15
           ? 1.0
@@ -2756,6 +3268,9 @@ export class SanctumEngine {
       let dmg = directWizardDmg * falloff;
       if (target.warding) {
         dmg *= 0.3;
+        if (this.mode === 'solo') {
+          target.parries += 1;
+        }
         this.spawnBurst(target.pos.x, target.pos.y + 1.1, target.pos.z, 0x38bdf8, 12, 5);
       }
 
@@ -2788,8 +3303,15 @@ export class SanctumEngine {
           );
         }
       } else {
-        target.hp = Math.max(0, target.hp - dmg);
-        target.hitFlash = 0.22;
+        let remaining = dmg;
+        if (target.shield > 0) {
+          const absorbed = Math.min(target.shield, remaining);
+          target.shield -= absorbed;
+          remaining -= absorbed;
+        }
+        target.hp = Math.max(0, target.hp - remaining);
+        this.selfDamageDealt += dmg;
+        target.hitFlash = 0.24;
         this.hitMarkerTimer = 0.24;
         if (spell.slowDuration > 0) {
           target.slowTimer = Math.max(target.slowTimer, spell.slowDuration);
@@ -2812,7 +3334,6 @@ export class SanctumEngine {
         if (dmg >= 22) this.hitstopTimer = 0.045;
         if (target.hp <= 0) {
           target.alive = false;
-          target.rig.root.visible = false;
           this.selfKills += 1;
           this.pushFeed(`Banished ${target.name} with ${spell.name}!`, spell.primaryColor);
           this.spawnBurst(target.pos.x, target.pos.y + 1.1, target.pos.z, 0xf59e0b, 32, 9);
@@ -2820,6 +3341,7 @@ export class SanctumEngine {
         }
       }
     }
+    return hitAny;
   }
 
   private applyLocalPlayerDamage(
@@ -2836,6 +3358,7 @@ export class SanctumEngine {
       remaining -= absorbed;
     }
     this.playerHp = Math.max(0, this.playerHp - remaining);
+    this.playerHitFlash = 0.25;
     this.damageFlash = Math.min(1, this.damageFlash + 0.65);
     this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.45);
     sanctumAudio.playHitConfirm(true);
@@ -2852,6 +3375,10 @@ export class SanctumEngine {
     if (this.playerHp <= 0) {
       this.selfAlive = false;
       this.resetMovementAndInputState();
+      const ai = this.remoteWizards.get(this.soloAiId);
+      if (ai && this.mode === 'solo') {
+        ai.kills += 1;
+      }
       this.pushFeed(`Defeated by ${sourceName}`, '#f43f5e');
       this.finishSoloRound('rival');
     }
@@ -2879,7 +3406,11 @@ export class SanctumEngine {
 
     const directWizardDmg = spell.damage * chargeBoost * reflectBoost * overdriveBoost;
     if (proj.owner === 'player') {
-      this.applyBlastToRemoteWizards(hitPos, blastRadius, directWizardDmg, spell);
+      const hitWizard = this.applyBlastToRemoteWizards(hitPos, blastRadius, directWizardDmg, spell);
+      if (hitWizard && !proj.didHitWizard) {
+        proj.didHitWizard = true;
+        this.selfShotsHit += 1;
+      }
     } else if (
       this.mode === 'solo' &&
       this.selfAlive &&
@@ -2897,9 +3428,18 @@ export class SanctumEngine {
             ? 1.0
             : THREE.MathUtils.clamp(1 - pDist / (blastRadius + 0.8), 0.25, 0.85);
         let dmg = directWizardDmg * falloff;
+        if (this.aiOverdriveTimer > 0) dmg *= 1.25;
         if (this.wardTimer > 0) {
           dmg *= 0.28;
           this.pushFeed('Arcane Ward mitigated blast!', '#38bdf8');
+        }
+        const ai = this.remoteWizards.get(this.soloAiId);
+        if (ai) {
+          if (!proj.didHitWizard) {
+            proj.didHitWizard = true;
+            ai.shotsHit += 1;
+          }
+          ai.damageDealt += dmg;
         }
         if (spell.slowDuration > 0) {
           this.playerSlowTimer = Math.max(this.playerSlowTimer, spell.slowDuration);
@@ -3354,8 +3894,22 @@ export class SanctumEngine {
     }
     this.wardCooldown = Math.max(0, this.wardCooldown - dt * cooldownRate);
     this.blinkCooldown = Math.max(0, this.blinkCooldown - dt * cooldownRate);
+    this.skill1Cooldown = Math.max(0, this.skill1Cooldown - dt * cooldownRate);
+    this.skill2Cooldown = Math.max(0, this.skill2Cooldown - dt * cooldownRate);
     this.blinkIframes = Math.max(0, this.blinkIframes - dt);
     this.playerSlowTimer = Math.max(0, this.playerSlowTimer - dt);
+    this.playerHitFlash = Math.max(0, this.playerHitFlash - dt);
+
+    // Fire staggered Starfall Volley bolts (3 rapid bolts)
+    if (this.pendingVolleyShots > 0) {
+      this.volleyShotTimer -= dt;
+      if (this.volleyShotTimer <= 0) {
+        const shotIdx = 3 - this.pendingVolleyShots;
+        this.pendingVolleyShots -= 1;
+        this.volleyShotTimer = 0.085;
+        this.fireVolleyBolt(shotIdx);
+      }
+    }
 
     if (this.wardTimer > 0) {
       this.wardTimer = Math.max(0, this.wardTimer - dt);
@@ -3445,19 +3999,23 @@ export class SanctumEngine {
       this.playerPitch = this.targetPitch;
     }
 
+    // Smoothly blend 1st-person <-> 3rd-person over-the-shoulder camera
+    const targetThird = this.cameraPerspective === 'third' ? 1 : 0;
+    this.camThirdBlend = THREE.MathUtils.damp(this.camThirdBlend, targetThird, 12, dt);
+    if (Math.abs(this.camThirdBlend - targetThird) < 0.002) {
+      this.camThirdBlend = targetThird;
+    }
+    this.syncViewVisibility();
+
     const horizSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
-    const bob = this.onGround
-      ? Math.sin(this.elapsed * 10.5) * Math.min(1, horizSpeed / 8) * 0.055
-      : 0;
+    const bob =
+      this.onGround && this.camThirdBlend < 0.5
+        ? Math.sin(this.elapsed * 10.5) * Math.min(1, horizSpeed / 8) * 0.055 * (1 - this.camThirdBlend)
+        : 0;
     const shake = this.shakeTrauma * this.shakeTrauma;
     const sx = (Math.random() - 0.5) * shake * 0.28;
     const sy = (Math.random() - 0.5) * shake * 0.28;
 
-    this.camera.position.set(
-      this.playerPos.x + sx,
-      this.playerPos.y + this.playerHeight + bob + sy,
-      this.playerPos.z
-    );
     _euler.set(
       this.playerPitch + this.recoilKick * 0.32 + sy * 0.25,
       this.playerYaw + sx * 0.25,
@@ -3465,64 +4023,334 @@ export class SanctumEngine {
       'YXZ'
     );
     this.camera.quaternion.setFromEuler(_euler);
+
+    if (this.camThirdBlend <= 0.01) {
+      this.camera.position.set(
+        this.playerPos.x + sx,
+        this.playerPos.y + this.playerHeight + bob + sy,
+        this.playerPos.z
+      );
+    } else {
+      // Over-the-shoulder 3rd-person pivot & collision sweep against blocks/floor
+      _camPivot.set(this.playerPos.x, this.playerPos.y + 1.62, this.playerPos.z);
+      _fwd.set(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
+      _right.set(1, 0, 0).applyQuaternion(this.camera.quaternion).normalize();
+
+      const backDist = 3.85 * this.camThirdBlend;
+      const rightOffset = 0.78 * this.camThirdBlend;
+      const upOffset = 0.42 * this.camThirdBlend;
+
+      _camDesired
+        .copy(_camPivot)
+        .addScaledVector(_fwd, -backDist)
+        .addScaledVector(_right, rightOffset)
+        .addScaledVector(_up, upOffset);
+
+      // Sweep along ray from pivot to desired camera pos so blocks never occlude view
+      let safeT = 1.0;
+      const samples = 10;
+      for (let s = 1; s <= samples; s++) {
+        const t = s / samples;
+        _v3.lerpVectors(_camPivot, _camDesired, t);
+        if (this.checkPointInDestructible(_v3, 0.28)) {
+          safeT = Math.max(0.18, (s - 1) / samples);
+          break;
+        }
+        const gY = groundHeightAt(_v3.x, _v3.z, this.arenaId) + 0.35;
+        if (_v3.y < gY) {
+          _camDesired.y = Math.max(_camDesired.y, gY);
+        }
+      }
+      _v3.lerpVectors(_camPivot, _camDesired, safeT);
+      const finalFloor = groundHeightAt(_v3.x, _v3.z, this.arenaId) + 0.35;
+      if (_v3.y < finalFloor) _v3.y = finalFloor;
+      this.camera.position.set(_v3.x + sx, _v3.y + sy, _v3.z);
+    }
+
+    // Animate local 3rd-person wizard body when visible
+    if (this.localWizardRig && this.localWizardRig.root.visible) {
+      this.localWizardRig.root.position.copy(this.playerPos);
+      _animInput.yaw = this.playerYaw + Math.PI;
+      _animInput.pitch = this.playerPitch;
+      _animInput.vx = this.playerVel.x;
+      _animInput.vy = this.playerVel.y;
+      _animInput.vz = this.playerVel.z;
+      _animInput.onGround = this.onGround;
+      _animInput.charging = this.isCharging ? Math.min(1, this.chargeTime / 0.85) : 0;
+      _animInput.castRecoil = Math.min(1, this.recoilKick * 3.2);
+      _animInput.warding = this.wardTimer > 0;
+      _animInput.hitFlash = this.playerHitFlash;
+      _animInput.alive = this.selfAlive;
+      _animInput.activeRuneHex = this.computedSpells[this.activeSlot].primaryHex;
+      _animInput.seed = this.selfSlotIndex;
+      animateWizardRig(this.localWizardRig, _animInput, this.elapsed, dt);
+    }
   }
 
   private stepSoloAi(dt: number): void {
     const ai = this.remoteWizards.get(this.soloAiId);
     if (!ai || !ai.alive || ai.hp <= 0) return;
 
+    ai.prevPos.copy(ai.pos);
     ai.slowTimer = Math.max(0, ai.slowTimer - dt);
     this.aiWardCooldown = Math.max(0, this.aiWardCooldown - dt);
+    this.aiBlinkCooldown = Math.max(0, this.aiBlinkCooldown - dt);
+    this.aiJumpCooldown = Math.max(0, this.aiJumpCooldown - dt);
+    this.aiOverdriveTimer = Math.max(0, this.aiOverdriveTimer - dt);
+    this.aiZephyrTimer = Math.max(0, this.aiZephyrTimer - dt);
+
     if (this.aiWardTimer > 0) {
       this.aiWardTimer = Math.max(0, this.aiWardTimer - dt);
       ai.warding = this.aiWardTimer > 0;
+    } else {
+      ai.warding = false;
+    }
+
+    // Prune stale projectile IDs so the set stays tiny
+    if (this.aiEvaluatedProjectiles.size > 24) {
+      const liveIds = new Set(this.projectiles.map((p) => p.id));
+      for (const id of Array.from(this.aiEvaluatedProjectiles)) {
+        if (!liveIds.has(id)) this.aiEvaluatedProjectiles.delete(id);
+      }
     }
 
     const toPlayerX = this.playerPos.x - ai.pos.x;
     const toPlayerZ = this.playerPos.z - ai.pos.z;
     const dist = Math.hypot(toPlayerX, toPlayerZ);
-    ai.targetYaw = Math.atan2(toPlayerX, toPlayerZ);
-
-    this.aiStrafeTimer -= dt;
-    if (this.aiStrafeTimer <= 0) {
-      this.aiStrafeTimer = 1.1 + Math.random() * 1.4;
-      this.aiStrafeDir = Math.random() > 0.5 ? 1 : -1;
-    }
-
     const dirX = toPlayerX / Math.max(0.001, dist);
     const dirZ = toPlayerZ / Math.max(0.001, dist);
+    ai.targetYaw = Math.atan2(toPlayerX, toPlayerZ);
+
+    // 1. Check Solo Power-Up Relic pickup by AI
+    let nearestRelic: PowerUpVisual | null = null;
+    let nearestRelicDist = 15.5;
+    for (const vis of Array.from(this.powerups.values())) {
+      const rd = Math.hypot(ai.pos.x - vis.group.position.x, ai.pos.z - vis.group.position.z);
+      if (rd < 1.8) {
+        this.removePowerupVisual(vis.id);
+        if (vis.kind === 'aegis') {
+          ai.shield = Math.min(40, ai.shield + 28);
+          ai.hp = Math.min(ai.maxHp, ai.hp + 18);
+        } else if (vis.kind === 'overdrive') {
+          this.aiOverdriveTimer = 10;
+        } else if (vis.kind === 'zephyr') {
+          this.aiZephyrTimer = 10;
+        }
+        this.spawnBurst(ai.pos.x, ai.pos.y + 1.2, ai.pos.z, POWERUP_COLORS[vis.kind].primary, 14, 5);
+        this.pushFeed(
+          `${ai.name} claimed ${vis.kind.toUpperCase()}!`,
+          POWERUP_COLORS[vis.kind].hex
+        );
+        this.emitHud();
+        continue;
+      }
+      if (rd < nearestRelicDist) {
+        nearestRelicDist = rd;
+        nearestRelic = vis;
+      }
+    }
+
+    // 2. Check incoming meteor danger
+    let dangerMeteor: ActiveMeteor | null = null;
+    for (const m of this.activeMeteors) {
+      const md = Math.hypot(ai.pos.x - m.targetPos.x, ai.pos.z - m.targetPos.z);
+      if (md < m.radius + 2.4) {
+        dangerMeteor = m;
+        break;
+      }
+    }
+
+    // 3. Tactical 5-State Brain (no more mindless left-right strafing!)
+    this.aiStateTimer -= dt;
+    if (dangerMeteor) {
+      this.aiState = 'dodge_meteor';
+      this.aiStateTimer = 0.55;
+    } else if (nearestRelic && ai.hp > 25 && (ai.hp < 75 || nearestRelicDist < 10.5)) {
+      this.aiState = 'seek_relic';
+    } else if (this.aiStateTimer <= 0 || this.aiState === 'dodge_meteor' || this.aiState === 'seek_relic') {
+      this.aiHasCoverGoal = false;
+      const roll = Math.random();
+      if (ai.hp < 46 && roll < 0.52) {
+        this.aiState = 'take_cover';
+        this.aiStateTimer = 2.4 + Math.random() * 1.4;
+      } else if (dist > 15 && roll < 0.55) {
+        this.aiState = 'flank_push';
+        this.aiStateTimer = 2.2 + Math.random() * 1.5;
+        this.aiStrafeDir = Math.random() > 0.5 ? 1 : -1;
+      } else {
+        this.aiState = 'duel';
+        this.aiStateTimer = 1.9 + Math.random() * 1.8;
+        if (Math.random() < 0.65) this.aiStrafeDir = Math.random() > 0.5 ? 1 : -1;
+      }
+    }
+
+    // Compute desired horizontal move vector based on active state
+    let moveX = 0;
+    let moveZ = 0;
     const strafeX = -dirZ * this.aiStrafeDir;
     const strafeZ = dirX * this.aiStrafeDir;
 
-    let radialPush = 0;
-    if (dist > 19) radialPush = 0.65;
-    else if (dist < 10) radialPush = -0.65;
+    if (this.aiState === 'dodge_meteor' && dangerMeteor) {
+      const ex = ai.pos.x - dangerMeteor.targetPos.x;
+      const ez = ai.pos.z - dangerMeteor.targetPos.z;
+      const el = Math.max(0.01, Math.hypot(ex, ez));
+      moveX = (ex / el) * 1.25;
+      moveZ = (ez / el) * 1.25;
+    } else if (this.aiState === 'seek_relic' && nearestRelic) {
+      const rx = nearestRelic.group.position.x - ai.pos.x;
+      const rz = nearestRelic.group.position.z - ai.pos.z;
+      const rl = Math.max(0.01, Math.hypot(rx, rz));
+      moveX = rx / rl;
+      moveZ = rz / rl;
+    } else if (this.aiState === 'take_cover') {
+      if (!this.aiHasCoverGoal) {
+        let bestScore = Infinity;
+        for (const vis of this.destructibles.values()) {
+          const bp = vis.blueprint;
+          if (bp.destroyed) continue;
+          const dAi = Math.hypot(bp.x - ai.pos.x, bp.z - ai.pos.z);
+          if (dAi > 13 || dAi < 1.5) continue;
+          // Prefer a spot on the far side of the pillar relative to the player
+          const bx = bp.x - dirX * (bp.width * 0.5 + 1.5);
+          const bz = bp.z - dirZ * (bp.depth * 0.5 + 1.5);
+          if (Math.hypot(bx, bz) > ARENA_RADIUS - 2.4) continue;
+          const score = dAi;
+          if (score < bestScore) {
+            bestScore = score;
+            this.aiCoverGoal.set(bx, 0, bz);
+            this.aiHasCoverGoal = true;
+          }
+        }
+      }
+      if (this.aiHasCoverGoal) {
+        const cx = this.aiCoverGoal.x - ai.pos.x;
+        const cz = this.aiCoverGoal.z - ai.pos.z;
+        const cd = Math.hypot(cx, cz);
+        if (cd > 1.1) {
+          moveX = cx / cd;
+          moveZ = cz / cd;
+        } else {
+          // Peek slightly around cover while winding up
+          moveX = strafeX * 0.45;
+          moveZ = strafeZ * 0.45;
+        }
+      } else {
+        // Fallback: back away with diagonal retreat
+        moveX = -dirX * 0.7 + strafeX * 0.55;
+        moveZ = -dirZ * 0.7 + strafeZ * 0.55;
+      }
+    } else if (this.aiState === 'flank_push') {
+      const closeFactor = dist > 11 ? 0.72 : 0.15;
+      moveX = dirX * closeFactor + strafeX * 0.72;
+      moveZ = dirZ * closeFactor + strafeZ * 0.72;
+    } else {
+      // Tactical duel: vary range naturally and pause briefly during casts
+      const prefMin = 9.5;
+      const prefMax = 17.5;
+      let radial = 0;
+      if (dist > prefMax) radial = 0.65;
+      else if (dist < prefMin) radial = -0.58;
+      const strafeWeight = this.aiWindupTimer > 0 ? 0.32 : 0.62;
+      moveX = dirX * radial + strafeX * strafeWeight;
+      moveZ = dirZ * radial + strafeZ * strafeWeight;
+    }
 
-    const aiSpeed = ai.slowTimer > 0 ? 3.5 : 5.8 + (this.roundNumber - 1) * 0.45;
-    const desiredVx = (strafeX * 0.85 + dirX * radialPush) * aiSpeed;
-    const desiredVz = (strafeZ * 0.85 + dirZ * radialPush) * aiSpeed;
+    const mLen = Math.hypot(moveX, moveZ);
+    if (mLen > 1) {
+      moveX /= mLen;
+      moveZ /= mLen;
+    }
 
-    ai.vel.x = THREE.MathUtils.damp(ai.vel.x, desiredVx, 7, dt);
-    ai.vel.z = THREE.MathUtils.damp(ai.vel.z, desiredVz, 7, dt);
-    ai.pos.x += ai.vel.x * dt;
-    ai.pos.z += ai.vel.z * dt;
-    this.resolveArenaAndBlockCollisions(ai.pos, 0.65);
-    ai.pos.y = groundHeightAt(ai.pos.x, ai.pos.z, this.arenaId);
-    ai.targetPos.copy(ai.pos);
-
-    if (this.aiWardCooldown <= 0 && !ai.warding) {
-      for (const p of this.projectiles) {
-        if (p.owner === 'player' && p.pos.distanceTo(ai.pos) < 6.5) {
-          if (Math.random() < 0.35 + this.roundNumber * 0.08) {
-            this.aiWardTimer = 0.65;
-            ai.warding = true;
-            this.aiWardCooldown = 5.2;
+    // Subtle lateral dodge impulse if an enemy projectile is heading toward AI (instead of 100% shield spam)
+    for (const p of this.projectiles) {
+      if (p.owner !== 'player') continue;
+      const pdx = ai.pos.x - p.pos.x;
+      const pdz = ai.pos.z - p.pos.z;
+      const pDist = Math.hypot(pdx, pdz);
+      if (pDist < 11.5 && pDist > 1.8) {
+        const dot = (p.vel.x * pdx + p.vel.z * pdz) / Math.max(0.01, p.vel.length() * pDist);
+        if (dot > 0.84) {
+          // 1. Fair single-roll Arcane Ward evaluation (at most ONCE per projectile ID!)
+          if (
+            !this.aiEvaluatedProjectiles.has(p.id) &&
+            pDist < 6.8 &&
+            this.aiWardCooldown <= 0 &&
+            !ai.warding &&
+            this.aiWindupTimer <= 0
+          ) {
+            this.aiEvaluatedProjectiles.add(p.id);
+            const blockChance = Math.min(0.32, 0.16 + this.roundNumber * 0.04);
+            if (Math.random() < blockChance) {
+              this.aiWardTimer = 0.48;
+              ai.warding = true;
+              this.aiWardCooldown = 7.5 + Math.random() * 2.5;
+              sanctumAudio.playWardRaise();
+            }
+          } else if (
+            this.aiBlinkCooldown <= 0 &&
+            pDist < 5.5 &&
+            ai.hp < 70 &&
+            Math.random() < 0.04
+          ) {
+            // Occasional evasive Blink dash perpendicular to shot
+            this.aiBlinkCooldown = 8.0 + Math.random() * 2.5;
+            const side = Math.random() > 0.5 ? 1 : -1;
+            const bx = -p.vel.z;
+            const bz = p.vel.x;
+            const bl = Math.max(0.01, Math.hypot(bx, bz));
+            this.spawnBurst(ai.pos.x, ai.pos.y + 1.0, ai.pos.z, 0xc084fc, 12, 4.5);
+            for (let s = 0; s < 5; s++) {
+              ai.pos.x += ((bx / bl) * side * 4.8) / 5;
+              ai.pos.z += ((bz / bl) * side * 4.8) / 5;
+              this.resolveArenaAndBlockCollisions(ai.pos, 0.65);
+            }
+            this.spawnBurst(ai.pos.x, ai.pos.y + 1.0, ai.pos.z, 0x38bdf8, 10, 4.0);
+          } else {
+            // Natural sidestep instead of rigid shield-block
+            const pLen = Math.max(0.01, Math.hypot(p.vel.x, p.vel.z));
+            const dodgeDir = this.aiStrafeDir;
+            moveX = THREE.MathUtils.lerp(moveX, (-p.vel.z / pLen) * dodgeDir, 0.48);
+            moveZ = THREE.MathUtils.lerp(moveZ, (p.vel.x / pLen) * dodgeDir, 0.48);
           }
           break;
         }
       }
     }
 
+    const baseAiSpeed =
+      (ai.slowTimer > 0 ? 3.5 : 5.7 + Math.min(1.5, (this.roundNumber - 1) * 0.35)) *
+      (this.aiZephyrTimer > 0 ? 1.28 : 1);
+
+    ai.vel.x = THREE.MathUtils.damp(ai.vel.x, moveX * baseAiSpeed, 7.5, dt);
+    ai.vel.z = THREE.MathUtils.damp(ai.vel.z, moveZ * baseAiSpeed, 7.5, dt);
+
+    // Occasional tactical jump over blasts / during flank pushes
+    const lowGrav = this.activeEvent?.kind === 'low_gravity';
+    if (ai.onGround && this.aiJumpCooldown <= 0 && (this.aiState === 'flank_push' || dangerMeteor)) {
+      if (Math.random() < 0.025 || dangerMeteor) {
+        ai.vel.y = lowGrav ? 9.5 : 7.8;
+        ai.onGround = false;
+        this.aiJumpCooldown = 3.2 + Math.random() * 2.4;
+      }
+    }
+    ai.vel.y -= (lowGrav ? 10.5 : 22.0) * dt;
+
+    ai.pos.x += ai.vel.x * dt;
+    ai.pos.z += ai.vel.z * dt;
+    ai.pos.y += ai.vel.y * dt;
+    this.resolveArenaAndBlockCollisions(ai.pos, 0.65);
+
+    const floorY = groundHeightAt(ai.pos.x, ai.pos.z, this.arenaId);
+    if (ai.pos.y <= floorY) {
+      ai.pos.y = floorY;
+      ai.vel.y = 0;
+      ai.onGround = true;
+    } else {
+      ai.onGround = false;
+    }
+    ai.targetPos.copy(ai.pos);
+
+    // 4. Spellcasting (with slight human-like aim variance & distance-appropriate spell selection)
     if (this.aiWindupTimer > 0 && this.aiPendingSpell) {
       this.aiWindupTimer -= dt;
       ai.charging = 1 - Math.max(0, this.aiWindupTimer / this.aiWindupDuration);
@@ -3530,16 +4358,26 @@ export class SanctumEngine {
         const spell = this.aiPendingSpell;
         this.aiPendingSpell = null;
         ai.charging = 0;
+        ai.castRecoil = 0.32;
+        ai.shotsFired += 1;
 
         const origin = new THREE.Vector3(
           ai.pos.x + dirX * 0.85,
-          ai.pos.y + 1.38,
+          ai.pos.y + 1.42,
           ai.pos.z + dirZ * 0.85
         );
         const travelEst = dist / Math.max(12, spell.speed);
-        const aimX = this.playerPos.x + this.playerVel.x * travelEst * 0.35;
-        const aimY = this.playerPos.y + 1.25;
-        const aimZ = this.playerPos.z + this.playerVel.z * travelEst * 0.35;
+        const leadFactor = 0.25 + Math.min(0.25, this.roundNumber * 0.06);
+        const aimJitter = Math.max(0.18, 0.55 - this.roundNumber * 0.08);
+        const aimX =
+          this.playerPos.x +
+          this.playerVel.x * travelEst * leadFactor +
+          (Math.random() - 0.5) * aimJitter;
+        const aimY = this.playerPos.y + 1.2 + (Math.random() - 0.5) * 0.22;
+        const aimZ =
+          this.playerPos.z +
+          this.playerVel.z * travelEst * leadFactor +
+          (Math.random() - 0.5) * aimJitter;
         const vel = new THREE.Vector3(aimX - origin.x, aimY - origin.y, aimZ - origin.z)
           .normalize()
           .multiplyScalar(spell.speed * 0.86);
@@ -3548,24 +4386,31 @@ export class SanctumEngine {
         this.spawnProjectile('remote', ai.id, ai.team, spell, origin, vel, 0.25);
         sanctumAudio.playCast(spell.recipe.runeA, 0.3);
         this.aiCastCooldown = Math.max(
-          1.05,
-          2.25 - this.roundNumber * 0.18 + Math.random() * 0.7
+          1.15,
+          2.25 - this.roundNumber * 0.16 + Math.random() * 0.75
         );
       }
     } else {
       ai.charging = 0;
       this.aiCastCooldown -= dt;
-      if (this.aiCastCooldown <= 0) {
-        const aiSpells: SpellRecipe[] = [
-          { id: 'ai1', runeA: 'ignis', runeB: 'ignis', shape: 'orb', augment: 'siege' },
-          { id: 'ai2', runeA: 'glacies', runeB: 'fulgur', shape: 'lance', augment: 'swiftcast' },
-          { id: 'ai3', runeA: 'ignis', runeB: 'terra', shape: 'mortar', augment: 'siege' },
-          { id: 'ai4', runeA: 'umbra', runeB: 'fulgur', shape: 'orb', augment: 'overcharge' },
-        ];
+      if (this.aiCastCooldown <= 0 && !ai.warding) {
+        // Choose spell contextually based on range
+        const aiSpells: SpellRecipe[] =
+          dist > 18
+            ? [
+                { id: 'ai_long1', runeA: 'glacies', runeB: 'fulgur', shape: 'lance', augment: 'swiftcast' },
+                { id: 'ai_long2', runeA: 'ignis', runeB: 'terra', shape: 'mortar', augment: 'siege' },
+              ]
+            : [
+                { id: 'ai1', runeA: 'ignis', runeB: 'ignis', shape: 'orb', augment: 'siege' },
+                { id: 'ai2', runeA: 'glacies', runeB: 'fulgur', shape: 'lance', augment: 'swiftcast' },
+                { id: 'ai3', runeA: 'ignis', runeB: 'terra', shape: 'mortar', augment: 'siege' },
+                { id: 'ai4', runeA: 'umbra', runeB: 'fulgur', shape: 'orb', augment: 'overcharge' },
+              ];
         const pick = aiSpells[Math.floor(Math.random() * aiSpells.length)];
         this.aiPendingSpell = computeSpell(pick);
         ai.activeRune = pick.runeA;
-        this.aiWindupDuration = Math.max(0.45, 0.64 - this.roundNumber * 0.04);
+        this.aiWindupDuration = Math.max(0.46, 0.65 - this.roundNumber * 0.04);
         this.aiWindupTimer = this.aiWindupDuration;
       }
     }
@@ -3573,6 +4418,7 @@ export class SanctumEngine {
 
   private stepLanNetworking(dt: number): void {
     for (const w of this.remoteWizards.values()) {
+      w.prevPos.copy(w.pos);
       w.pos.x = THREE.MathUtils.damp(w.pos.x, w.targetPos.x, 14, dt);
       w.pos.y = THREE.MathUtils.damp(w.pos.y, w.targetPos.y, 14, dt);
       w.pos.z = THREE.MathUtils.damp(w.pos.z, w.targetPos.z, 14, dt);
@@ -3630,20 +4476,22 @@ export class SanctumEngine {
           p.owner === 'remote' &&
           !(this.mode === 'lan' && this.lanMode === 'teams' && p.ownerTeam === this.selfTeam);
 
-        // 1. Perfect Parry / Arcane Ward Deflection
+        // 1. Perfect Parry / Arcane Ward Deflection (chest-centered so it works identically in 1st & 3rd person)
         if (isEnemyToSelf && this.selfAlive && this.wardTimer > 0) {
-          const distToCam = p.pos.distanceTo(this.camera.position);
-          if (distToCam < 2.25 && this.wardElapsed <= this.wardPerfectWindow) {
+          _v1.set(this.playerPos.x, this.playerPos.y + 1.25, this.playerPos.z);
+          const distToPlayer = p.pos.distanceTo(_v1);
+          if (distToPlayer < 2.45 && this.wardElapsed <= this.wardPerfectWindow) {
             p.owner = 'player';
             p.ownerId = this.selfLanId ?? 'self';
             p.ownerTeam = this.selfTeam;
             p.reflected = true;
+            p.didHitWizard = false;
             p.age = 0;
             _euler.set(this.playerPitch, this.playerYaw, 0, 'YXZ');
             _fwd.set(0, 0, -1).applyEuler(_euler).normalize();
             const newSpd = Math.max(36, p.vel.length() * 1.45);
             p.vel.copy(_fwd).multiplyScalar(newSpd);
-            p.pos.copy(this.camera.position).addScaledVector(_fwd, 1.4);
+            p.pos.copy(_v1).addScaledVector(_fwd, 1.45);
 
             this.parryCount += 1;
             this.parryBannerTimer = 1.15;
@@ -3747,40 +4595,44 @@ export class SanctumEngine {
   }
 
   private animateRemoteWizards(dt: number): void {
+    const safeDt = Math.max(0.001, dt);
     for (const w of this.remoteWizards.values()) {
+      w.rig.root.visible = w.alive || w.rig.deathProgress < 0.99;
       if (!w.rig.root.visible) continue;
+
       w.rig.root.position.copy(w.pos);
 
       let diff = w.targetYaw - w.yaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
       w.yaw += diff * Math.min(1, dt * 10);
-      w.rig.bodyGroup.rotation.y = w.yaw;
 
-      w.rig.bodyGroup.position.y = Math.sin(this.elapsed * 3.2 + w.slotIndex) * 0.06;
-      w.rig.halo.rotation.z += dt * 1.6;
-      w.rig.leftHand.position.y = 1.25 + Math.sin(this.elapsed * 4.2 + w.slotIndex) * 0.07;
-      w.rig.rightHand.position.y = 1.25 + Math.cos(this.elapsed * 4.2 + w.slotIndex) * 0.07;
+      w.castRecoil = Math.max(0, w.castRecoil - dt * 2.4);
+      w.hitFlash = Math.max(0, w.hitFlash - dt);
 
-      if (w.charging > 0.02) {
-        w.rig.chargeOrb.visible = true;
-        w.rig.chargeOrb.scale.setScalar(0.35 + w.charging * 1.15);
-        w.rig.chargeOrb.rotation.y += dt * 8;
-        w.rig.chargeOrbMat.emissive.setHex(RUNE_META[w.activeRune].hex);
-      } else {
-        w.rig.chargeOrb.visible = false;
-      }
+      const vx = this.mode === 'solo' ? w.vel.x : (w.pos.x - w.prevPos.x) / safeDt;
+      const vy = this.mode === 'solo' ? w.vel.y : (w.pos.y - w.prevPos.y) / safeDt;
+      const vz = this.mode === 'solo' ? w.vel.z : (w.pos.z - w.prevPos.z) / safeDt;
+      const grounded =
+        this.mode === 'solo'
+          ? w.onGround
+          : w.pos.y <= groundHeightAt(w.pos.x, w.pos.z, this.arenaId) + 0.14;
 
-      w.rig.wardMesh.visible = w.warding;
-      if (w.warding) w.rig.wardMesh.rotation.y += dt * 2.5;
+      _animInput.yaw = w.yaw;
+      _animInput.pitch = w.pitch;
+      _animInput.vx = vx;
+      _animInput.vy = vy;
+      _animInput.vz = vz;
+      _animInput.onGround = grounded;
+      _animInput.charging = w.charging;
+      _animInput.castRecoil = Math.min(1, w.castRecoil * 3.1);
+      _animInput.warding = w.warding;
+      _animInput.hitFlash = w.hitFlash;
+      _animInput.alive = w.alive;
+      _animInput.activeRuneHex = RUNE_META[w.activeRune].hex;
+      _animInput.seed = w.slotIndex;
 
-      if (w.hitFlash > 0) {
-        w.hitFlash = Math.max(0, w.hitFlash - dt);
-        w.rig.robeMat.emissive.setHex(0xff5533);
-        w.rig.robeMat.emissiveIntensity = w.hitFlash * 5.0;
-      } else {
-        w.rig.robeMat.emissiveIntensity = 0;
-      }
+      animateWizardRig(w.rig, _animInput, this.elapsed, dt);
 
       w.rig.hpBarGroup.lookAt(this.camera.position);
       const hpRatio = THREE.MathUtils.clamp(w.hp / w.maxHp, 0, 1);
@@ -3970,6 +4822,12 @@ export class SanctumEngine {
         this.cycleWeaveRune('left');
       } else if (e.code === 'KeyE') {
         this.cycleWeaveRune('right');
+      } else if (e.code === 'KeyR') {
+        this.triggerSkillVolley();
+      } else if (e.code === 'KeyC') {
+        this.triggerSkillBulwark();
+      } else if (e.code === 'KeyV') {
+        this.toggleCameraPerspective();
       }
     }
   };
@@ -4116,10 +4974,66 @@ export class SanctumEngine {
     return roster;
   }
 
+  private buildMatchStats(): PlayerMatchStats[] {
+    if (this.mode === 'lan' && this.lanMatchStatsOverride && this.lanMatchStatsOverride.length > 0) {
+      return [...this.lanMatchStatsOverride].sort(
+        (a, b) => b.roundsWon - a.roundsWon || b.kills - a.kills || b.damageDealt - a.damageDealt
+      );
+    }
+
+    const selfAcc =
+      this.selfShotsFired > 0
+        ? Math.min(100, Math.round((this.selfShotsHit / this.selfShotsFired) * 100))
+        : 0;
+    const stats: PlayerMatchStats[] = [
+      {
+        id: this.selfLanId ?? 'self',
+        name: this.selfName,
+        slotIndex: this.selfSlotIndex,
+        team: this.selfTeam,
+        isSelf: true,
+        roundsWon: this.playerRounds,
+        kills: this.selfKills,
+        shotsFired: this.selfShotsFired,
+        shotsHit: this.selfShotsHit,
+        accuracy: selfAcc,
+        blocksDestroyed: this.selfBlocksDestroyed,
+        parries: this.parryCount,
+        damageDealt: Math.round(this.selfDamageDealt),
+      },
+    ];
+
+    for (const w of this.remoteWizards.values()) {
+      const acc =
+        w.shotsFired > 0 ? Math.min(100, Math.round((w.shotsHit / w.shotsFired) * 100)) : 0;
+      stats.push({
+        id: w.id,
+        name: w.name,
+        slotIndex: w.slotIndex,
+        team: w.team,
+        isSelf: false,
+        roundsWon: w.roundsWon,
+        kills: w.kills,
+        shotsFired: w.shotsFired,
+        shotsHit: w.shotsHit,
+        accuracy: acc,
+        blocksDestroyed: w.blocksDestroyed,
+        parries: w.parries,
+        damageDealt: Math.round(w.damageDealt),
+      });
+    }
+
+    stats.sort(
+      (a, b) => b.roundsWon - a.roundsWon || b.kills - a.kills || b.damageDealt - a.damageDealt
+    );
+    return stats;
+  }
+
   private emitHud(): void {
     const activeRecipe = this.grimoire[this.activeSlot];
     const primaryRival = Array.from(this.remoteWizards.values())[0] ?? null;
     const roster = this.buildRoster();
+    const matchStats = this.buildMatchStats();
 
     this.callbacks.onHudUpdate({
       phase: this.phase,
@@ -4127,6 +5041,7 @@ export class SanctumEngine {
       arenaId: this.arenaId,
       lanMode: this.lanMode,
       eventsEnabled: this.eventsEnabled,
+      cameraPerspective: this.cameraPerspective,
       hp: Math.ceil(this.playerHp),
       maxHp: this.playerMaxHp,
       shield: Math.ceil(this.playerShield),
@@ -4144,6 +5059,7 @@ export class SanctumEngine {
       rivalRounds: primaryRival ? primaryRival.roundsWon : this.rivalRounds,
       teamRounds: [this.teamRounds[0], this.teamRounds[1]],
       roster,
+      matchStats,
       roundNumber: this.roundNumber,
       roundsToWin: this.roundsToWin,
       roundTimer: Math.ceil(this.roundTimer),
@@ -4154,6 +5070,10 @@ export class SanctumEngine {
       wardMaxCooldown: this.wardMaxCooldown,
       blinkCooldown: this.blinkCooldown,
       blinkMaxCooldown: this.blinkMaxCooldown,
+      skill1Cooldown: this.skill1Cooldown,
+      skill1MaxCooldown: this.skill1MaxCooldown,
+      skill2Cooldown: this.skill2Cooldown,
+      skill2MaxCooldown: this.skill2MaxCooldown,
       slotCooldowns: [...this.slotCooldowns] as [number, number, number],
       slotMaxCooldowns: [
         this.computedSpells[0].cooldown,
@@ -4211,6 +5131,7 @@ export class SanctumEngine {
     }
     if (this.arenaGroup) disposeObject3D(this.arenaGroup);
     if (this.fpHands) disposeObject3D(this.fpHands.root);
+    if (this.localWizardRig) disposeObject3D(this.localWizardRig.root);
     this.sharedBlockMats?.dispose();
     this.sharedBlockMats = null;
 
